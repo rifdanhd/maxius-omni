@@ -4,6 +4,7 @@ import { ErrorFeedback } from "@/components/ui/feedback";
 import { SkuReviewPanel } from "@/components/inventory/sku-review-panel";
 import { AutoMatchPanel } from "@/components/inventory/auto-match-panel";
 import { StoreMappingPanel, type StoreMappingRow } from "@/components/inventory/store-mapping-panel";
+import { StockWorkflowGuide } from "@/components/inventory/stock-workflow-guide";
 import { notify } from "@/components/ui/notify";
 import { confirmAction } from "@/components/ui/confirm-action";
 import { Button } from "@/components/ui/button";
@@ -795,7 +796,7 @@ export default function ProductMappingPage() {
       <>
         <DetailHeader
           avatar={<span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Plus size={18} aria-hidden="true" /></span>}
-          title="Hubungkan Produk (Tambah Mapping)"
+          title="Hubungkan produk toko ke barang gudang"
           subtitle="Pilih toko dan kode produk di marketplace, lalu arahkan ke variasi stok pusat."
           onBack={back}
           actions={
@@ -1226,7 +1227,7 @@ export default function ProductMappingPage() {
         action={
           tab === "mapping" ? (
             <Button onClick={() => setSelection({ kind: "new" })}>
-              <Plus size={16} /> Tambah Mapping
+              <Plus size={16} /> Hubungkan produk
             </Button>
           ) : undefined
         }
@@ -1260,7 +1261,7 @@ export default function ProductMappingPage() {
             </Tooltip>
           </div>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Bandingkan SKU penjual dari seluruh toko dan tentukan satu varian pusat untuk barang yang sama.
+            Cocokkan barang yang sama di tiap toko dengan barang gudang. Periksa warna, ukuran, dan isi paket; kode barang (SKU) adalah penanda bantu.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1274,10 +1275,12 @@ export default function ProductMappingPage() {
             <RefreshCw size={16} /> Muat Ulang
           </Button>
           <Button onClick={() => { setTab("mapping"); setSelection({ kind: "new" }); }}>
-            <Plus size={16} /> Tambah Mapping
+            <Plus size={16} /> Hubungkan produk
           </Button>
         </div>
       </header>
+
+      <StockWorkflowGuide current="connect" />
 
       {tab !== "antartoko" && <><ol aria-label="Alur menghubungkan produk" className="grid gap-3 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-3">
         {["Bandingkan listing tiap toko", "Pilih satu varian pusat", "Tinjau dan simpan hubungan"].map((step, index) => <li key={step} className="flex items-center gap-3"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{index + 1}</span><span className="font-medium">{step}</span></li>)}
@@ -1444,7 +1447,7 @@ export default function ProductMappingPage() {
                     <EmptyState icon={mq ? Search : Link2}>
                       {mq
                         ? `Tidak ada hasil untuk “${mapQuery}”.`
-                        : "Belum ada hubungan produk (Mapping). Pilih toko dan variasi pusat melalui formulir Tambah Mapping."}
+                        : "Belum ada hubungan produk. Klik Hubungkan produk, lalu pilih produk toko dan barang gudang yang sama."}
                     </EmptyState>
                   )}
 

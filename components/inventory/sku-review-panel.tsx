@@ -5,27 +5,13 @@ import { authFetch } from "@/lib/utils/api-client";
 import { Button } from "@/components/ui/button";
 import { ErrorFeedback } from "@/components/ui/feedback";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { AlertTriangle, ChevronRight, ListChecks, Loader2, RefreshCw, Wand2 } from "lucide-react";
+import { AlertTriangle, ChevronRight, ListChecks, Loader2, RefreshCw } from "lucide-react";
 
 type ReviewData = {
   total: number;
   reviews: Array<{ id: string; sellerSku: string; reason: string; candidateIds: string[] }>;
   candidates: Array<{ id: string; sku: string; stock: number; safetyStock: number; masterProduct: { name: string } }>;
 };
-
-// Kandidat acuan default: tersedia terbesar (fisik − cadangan), tie-break fisik terbesar.
-function pickDefaultCandidate(candidates: ReviewData["candidates"]): string {
-  let best = candidates[0];
-  let bestAvail = -1;
-  for (const candidate of candidates) {
-    const avail = candidate.stock - candidate.safetyStock;
-    if (avail > bestAvail || (avail === bestAvail && candidate.stock > best.stock)) {
-      best = candidate;
-      bestAvail = avail;
-    }
-  }
-  return best?.id ?? "";
-}
 
 type ReviewCardProps = {
   review: ReviewData["reviews"][number];
@@ -50,8 +36,6 @@ function ReviewCard({
   onAcknowledge,
   onSubmit,
 }: ReviewCardProps) {
-  const bestId = pickDefaultCandidate(candidates);
-  const best = candidates.find((candidate) => candidate.id === bestId);
   const chosen = candidates.find((candidate) => candidate.id === selected);
   const others = candidates.filter((candidate) => candidate.id !== selected).length;
   return (
@@ -60,37 +44,23 @@ function ReviewCard({
         <div className="flex items-center gap-2">
           <p className="font-mono font-medium">{review.sellerSku}</p>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-            {review.reason}
+            Perlu dicocokkan
           </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          {review.candidateIds.length} kandidat stok
+          {candidates.length} pilihan barang gudang
         </p>
       </div>
       {!candidates.length && (
         <div className="rounded-md border bg-muted/50 p-3 mb-3">
           <p className="text-xs text-muted-foreground">
-            Belum ada kandidat SKU master. Buat atau pilih SKU lewat form mapping di halaman ini, lalu perbarui antrean.
+            Belum ada barang gudang yang bisa dipilih. Hubungkan produk toko dengan barang gudang melalui formulir Hubungkan produk, lalu muat ulang antrean.
           </p>
         </div>
       )}
       {candidates.length > 0 && (
         <div className="space-y-2 mb-3">
-          <label className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              Pilih SKU master dan stok acuan
-            </span>
-            {best && !selected && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => { onSelect(bestId); onAcknowledge(false); }}
-                className="ml-auto rounded border border-border px-2 py-0.5 text-[10px] font-semibold text-foreground hover:bg-muted"
-              >
-                Lihat kandidat stok terbesar
-              </button>
-            )}
-          </label>
+          <p className="text-xs font-medium text-muted-foreground">Pilih barang gudang yang sesuai dengan produk toko</p>
           <select
             disabled={saving}
             aria-label={`Stok acuan ${review.sellerSku}`}
@@ -101,11 +71,9 @@ function ReviewCard({
             <option value="">Pilih kandidat…</option>
             {candidates.map((candidate) => (
               <option key={candidate.id} value={candidate.id}>
-                {candidate.id === bestId ? "★ " : ""}
                 {candidate.masterProduct.name} · {candidate.sku} · fisik{" "}
                 {candidate.stock.toLocaleString("id-ID")} / cadangan{" "}
                 {candidate.safetyStock.toLocaleString("id-ID")}
-                {candidate.id === bestId ? " (tersedia terbesar)" : ""}
               </option>
             ))}
           </select>
@@ -134,7 +102,7 @@ function ReviewCard({
           className="shrink-0"
         />
         <span>
-          Saya memilih stok kandidat ini sebagai acuan. Stok kandidat lain tidak ditambahkan; SKU yang tidak lagi punya listing akan diarsipkan.
+          Saya sudah memeriksa barang dan variannya, lalu memilih acuan ini. Stok kandidat lain tidak ditambahkan; varian yang tidak lagi terhubung ke produk toko akan diarsipkan.
         </span>
       </label>
       <div className="mt-3 flex items-center gap-2">
@@ -259,20 +227,6 @@ export function SkuReviewPanel({ onShowUnlinked }: { onShowUnlinked?: () => void
     refresh();
   }
 
-  function selectDefaults() {
-    if (!data) return;
-    const nextSelected: Record<string, string> = { ...selected };
-    const nextAcknowledged: Record<string, boolean> = { ...acknowledged };
-    for (const review of data.reviews) {
-      const candidates = candidatesByReview.get(review.id) ?? [];
-      if (!candidates.length) continue;
-      nextSelected[review.id] = pickDefaultCandidate(candidates);
-      nextAcknowledged[review.id] = false;
-    }
-    setSelected(nextSelected);
-    setAcknowledged(nextAcknowledged);
-  }
-
   if (!data && loading) {
     return (
       <section className="rounded-lg border bg-card p-4" aria-label="Periksa acuan stok SKU toko">
@@ -323,7 +277,7 @@ export function SkuReviewPanel({ onShowUnlinked }: { onShowUnlinked?: () => void
         </div>
       </div>
 
-      <p className="mt-2 text-sm text-muted-foreground">Gunakan panel ini saat sistem meminta Anda memastikan varian pusat yang menjadi sumber stok suatu SKU toko.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Ada beberapa kemungkinan barang gudang untuk produk toko. Periksa nama dan variannya, lalu pilih acuan yang benar. Besar angka stok tidak menentukan kecocokan barang.</p>
       {error && <div className="mt-3"><ErrorFeedback error={error} action={<Button variant="outline" onClick={refresh}>Coba lagi</Button>} /></div>}
       {notice && <p role="status" className="mt-3 rounded-lg bg-muted p-3 text-sm">{notice}</p>}
 
@@ -341,14 +295,7 @@ export function SkuReviewPanel({ onShowUnlinked }: { onShowUnlinked?: () => void
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 p-3">
             <Button
               size="sm"
-              variant="outline"
-              disabled={loading || Boolean(saving) || Boolean(bulk)}
-              onClick={selectDefaults}
-            >
-              <Wand2 size={14} className="mr-1" /> Isi kandidat stok terbesar
-            </Button>
-            <Button
-              size="sm"
+              aria-label={`Simpan pilihan yang dikonfirmasi (${readyIds.length})`}
               disabled={loading || Boolean(saving) || Boolean(bulk) || readyIds.length === 0}
               onClick={() => { void applyAll(); }}
             >
@@ -357,7 +304,7 @@ export function SkuReviewPanel({ onShowUnlinked }: { onShowUnlinked?: () => void
               ) : (
                 <ListChecks size={14} className="mr-1" />
               )}
-              Simpan pilihan yang dikonfirmasi ({readyIds.length})
+              Simpan pilihan ({readyIds.length})
             </Button>
             {bulk && (
               <p className="text-xs text-muted-foreground">

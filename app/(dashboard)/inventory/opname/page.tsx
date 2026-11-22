@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { authFetch } from "@/lib/utils/api-client";
+import { StockWorkflowGuide } from "@/components/inventory/stock-workflow-guide";
 import { ErrorFeedback, FormError } from "@/components/ui/feedback";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -149,10 +150,9 @@ export default function StockOpnamePage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Stok Opname</h1>
+          <h1 className="text-2xl font-bold text-foreground">Hitung Stok Gudang</h1>
           <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            Hitung fisik barang di gudang dan koreksi selisih stok. Setelah buat opname, pilih
-            variasi → masukkan hasil hitung → Selesaikan &amp; Koreksi Stok.
+            Buat daftar penghitungan, pilih barang dan variannya, lalu masukkan jumlah yang benar-benar ada di gudang. Periksa selisih sebelum menyelesaikan penghitungan dan mengoreksi stok.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -169,10 +169,12 @@ export default function StockOpnamePage() {
             className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
-            Buat Stok Opname
+            Mulai hitung stok
           </button>
         </div>
       </div>
+
+      <StockWorkflowGuide current="count" />
 
       {/* Summary stat cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

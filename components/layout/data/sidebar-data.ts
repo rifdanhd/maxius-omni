@@ -49,7 +49,7 @@ export const sidebarData: SidebarData = {
           icon: Package,
           items: [
             { title: 'Produk Master', url: '/products', icon: Package },
-            { title: 'Mapping Stok Terpusat', url: '/products/mapping', icon: Boxes },
+            { title: 'Hubungkan Produk Antar Toko', url: '/products/mapping', icon: Boxes },
             { title: 'Kelola Harga', url: '/products/prices', icon: Tag },
             { title: 'Kelola Gambar', url: '/products/images', icon: GalleryVerticalEnd },
             { title: 'Product Copy', url: '/products/copy', icon: ClipboardList },
@@ -77,9 +77,9 @@ export const sidebarData: SidebarData = {
           icon: Boxes,
           items: [
             { title: 'Stok Varian', url: '/inventory', icon: Package },
-            { title: 'Stok Mismatch', url: '/inventory/mismatch', icon: AlertTriangle },
+            { title: 'Masalah Pengiriman Stok', url: '/inventory/mismatch', icon: AlertTriangle },
             { title: 'Pengaturan Inventori', url: '/inventory/settings', icon: Settings },
-            { title: 'Stok Opname', url: '/inventory/opname', icon: ClipboardList },
+            { title: 'Hitung Stok Gudang', url: '/inventory/opname', icon: ClipboardList },
             { title: 'Riwayat Inventori', url: '/inventory/history', icon: Clock },
           ],
         },

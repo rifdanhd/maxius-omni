@@ -105,7 +105,7 @@ export function MasterStockProduct({ variants, open, dense, filtered, busy, sele
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 @min-[760px]:ml-7">
                     <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge status={row.listings.length ? row.status.toLowerCase() : "unlinked"} label={row.listings.length ? stockStatusLabel(row.status) : "Belum mapping"} />
+                      <StatusBadge status={row.listings.length ? row.status.toLowerCase() : "unlinked"} label={row.listings.length ? stockStatusLabel(row.status) : "Belum terhubung ke toko"} />
                       {row.pending > 0 && <span className="text-xs text-muted-foreground">{fmt(row.pending)} menunggu diproses</span>}
                     </div>
                     <button type="button" aria-label={`Rincian ${sku}`} aria-expanded={listingOpen} aria-controls={`listings-${row.id}`}

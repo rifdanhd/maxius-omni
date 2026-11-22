@@ -17,6 +17,7 @@ import {
   Clock,
 } from "lucide-react";
 import { authFetch } from "@/lib/utils/api-client";
+import { StockWorkflowGuide } from "@/components/inventory/stock-workflow-guide";
 import { ErrorFeedback, Feedback } from "@/components/ui/feedback";
 import { notify } from "@/components/ui/notify";
 import {
@@ -134,12 +135,14 @@ function Toggle({
 /* ------------------------------ Section ------------------------------ */
 
 function Section({
+  id,
   icon: Icon,
   title,
   desc,
   badge,
   children,
 }: {
+  id?: string;
   icon: typeof Store;
   title: string;
   desc: string;
@@ -147,13 +150,13 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-xs transition-shadow hover:shadow-sm">
+    <div id={id} className="min-w-0 scroll-mt-4 rounded-xl border border-border bg-card p-5 shadow-xs transition-shadow hover:shadow-sm">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="rounded-xl bg-primary/10 p-2.5 text-primary">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="shrink-0 rounded-xl bg-primary/10 p-2.5 text-primary">
             <Icon className="h-5 w-5" />
           </span>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold text-foreground">{title}</h2>
               {badge}
@@ -261,7 +264,7 @@ export default function InventorySettingsPage() {
         notify(
           "success",
           patch.stockBaselineReady
-            ? "Baseline stok dikonfirmasi. Push stok ke marketplace kini aktif."
+            ? "Stok awal dikonfirmasi. Pengiriman tetap mengikuti izin brand, platform, toko, dan server. Periksa hasilnya di Rincian toko."
             : "Pengaturan tersimpan."
         );
       }
@@ -340,6 +343,8 @@ export default function InventorySettingsPage() {
         </div>
       </div>
 
+      <StockWorkflowGuide current="settings" />
+
       {error && <ErrorFeedback error={error} className="mb-2" />}
 
       {!settings ? (
@@ -347,7 +352,7 @@ export default function InventorySettingsPage() {
           Pengaturan belum dapat dimuat. Muat ulang halaman untuk mencoba lagi; jangan mengubah stok sebelum pengaturan dapat diperiksa.
         </div>
       ) : (
-        <div className="grid gap-5">
+        <div className="grid min-w-0 gap-5">
           {/* 1 — Ambang Batas Stok Rendah */}
           <Section
             icon={SlidersHorizontal}
@@ -451,9 +456,10 @@ export default function InventorySettingsPage() {
 
           {/* 3 — Sinkronisasi Stok ke Marketplace */}
           <Section
+            id="stock-delivery"
             icon={Store}
-            title="Sinkronisasi Stok ke Marketplace"
-            desc="Kirim target stok terbaru setelah penyesuaian manual atau hitung stok fisik. Periksa kegagalan di Stok Mismatch."
+            title="Izin Pengiriman Stok ke Toko"
+            desc="Tinjau setelah barang terhubung dan jumlah fisiknya diperiksa. Pengaturan aktif belum membuktikan stok toko sudah diperbarui."
           >
             <div className="space-y-4">
               {/* Banner Peringatan Server Runtime (bila dinonaktifkan di server env) */}
@@ -464,9 +470,9 @@ export default function InventorySettingsPage() {
                 >
                   <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
                   <div className="space-y-1">
-                    <p className="font-semibold">Push Stok Global Server Nonaktif</p>
+                    <p className="font-semibold">Pengiriman stok ditahan oleh server</p>
                     <p className="text-xs leading-relaxed opacity-90">
-                      Push stok sedang dinonaktifkan pada server. Mengaktifkan pengaturan brand atau platform belum mengirim stok sampai server mengizinkan pengiriman.
+                      Pengiriman stok sedang dinonaktifkan pada server. Mengaktifkan izin brand atau platform belum mengirim stok sampai server mengizinkan pengiriman.
                     </p>
                   </div>
                 </div>
@@ -476,17 +482,17 @@ export default function InventorySettingsPage() {
                 <label className="flex cursor-pointer items-center justify-between gap-4 py-3">
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                      <span>Baseline stok sudah diisi</span>
+                      <span>Stok awal gudang sudah diperiksa</span>
                       {savingKey === BASELINE_KEY && (
                         <span role="status" className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Memeriksa baseline…
+                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Memeriksa stok awal…
                         </span>
                       )}
                       {settings.stockBaselineReady && (
                         <span className="rounded-md bg-success/10 px-2 py-0.5 text-[10px] font-medium text-success">Aktif</span>
                       )}
                     </div>
-                    <div className="text-xs text-muted-foreground">Aktifkan hanya setelah seluruh stok awal tervalidasi. Tanpa konfirmasi ini, tidak ada stok yang dikirim ke marketplace.</div>
+                    <div className="text-xs leading-relaxed text-muted-foreground">Konfirmasikan setelah jumlah stok sesuai hasil hitung fisik. Saat izin lainnya aktif, antrean yang tertahan dapat mulai mengirim stok ke toko.</div>
                   </div>
                   <Toggle
                     checked={settings.stockBaselineReady}
@@ -496,13 +502,13 @@ export default function InventorySettingsPage() {
                       if (value) setBaselineConfirm(true);
                       else void updateSetting({ stockBaselineReady: false }, BASELINE_KEY);
                     }}
-                    aria-label="Konfirmasi baseline stok sudah diisi"
+                    aria-label="Konfirmasi stok awal gudang sudah diperiksa"
                   />
                 </label>
                 {baselineIssue && (
                   <Feedback
                     variant="error"
-                    title="Baseline belum bisa diaktifkan"
+                    title="Stok awal belum bisa dikonfirmasi"
                     className="my-3"
                     description={
                       <div className="space-y-1.5">
@@ -527,7 +533,7 @@ export default function InventorySettingsPage() {
                 {/* Gate Brand Utama */}
                 <label className="flex cursor-pointer items-center justify-between gap-4 py-3">
                   <div className="space-y-0.5">
-                    <div className="text-sm font-semibold text-foreground">Push stok brand ini</div>
+                    <div className="text-sm font-semibold text-foreground">Izinkan pengiriman stok brand ini</div>
                     <div className="text-xs text-muted-foreground">
                       Berlaku untuk semua toko brand ini; pengaturan per toko dan platform tetap diperiksa.
                     </div>
@@ -535,7 +541,7 @@ export default function InventorySettingsPage() {
                   <Toggle
                     checked={settings.stockPushEnabled}
                     onChange={(value) => updateSetting({ stockPushEnabled: value })}
-                    aria-label="Toggle push stok brand"
+                    aria-label="Izinkan pengiriman stok brand ini"
                   />
                 </label>
                 {/* Platform Toggles */}
@@ -551,7 +557,7 @@ export default function InventorySettingsPage() {
                     key: "syncPushShopee" as const,
                     label: "Shopee",
                     storeCount: storeSummary?.shopee,
-                    note: "Perubahan stok dikirim ke item dan variasi Shopee sesuai mapping toko. Kegagalan API tercatat per listing.",
+                    note: "Perubahan stok mengikuti hubungan barang dan varian Shopee yang sudah dipilih. Kegagalan pembaruan dicatat per produk toko.",
                     disabled: false,
                   },
                 ].map((p) => (
@@ -688,12 +694,12 @@ export default function InventorySettingsPage() {
       <AlertDialog open={baselineConfirm} onOpenChange={setBaselineConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Aktifkan konfirmasi baseline stok?</AlertDialogTitle>
+            <AlertDialogTitle>Konfirmasikan stok awal gudang?</AlertDialogTitle>
             <AlertDialogDescription>
-              Setelah diaktifkan, stok langsung dikirim ke marketplace: perubahan stok berikutnya dan antrean
-              sinkron yang sedang berjalan akan mengirim angka sungguhan ke toko terhubung.
-              Konfirmasi hanya diterima bila setiap varian ter-mapping punya stok awal dan tidak ada angka
-              stok awal yang mencurigakan.
+              Pastikan barang dan variannya sudah cocok, jumlah fisik sudah diperiksa, serta toko tujuan
+              dan antrean pengiriman sudah ditinjau oleh penanggung jawab. Jika izin lainnya aktif,
+              antrean yang tertahan dapat mulai mengirim angka stok sungguhan ke toko.
+              Sistem akan menolak konfirmasi jika stok awal barang yang terhubung belum memenuhi pemeriksaan.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -704,7 +710,7 @@ export default function InventorySettingsPage() {
                 void updateSetting({ stockBaselineReady: true }, BASELINE_KEY);
               }}
             >
-              Aktifkan baseline
+              Konfirmasi stok awal
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -67,7 +67,7 @@ export function AppSidebar() {
         ? formatBadge((summary?.criticalStock ?? 0) + (summary?.oversell ?? 0))
         : item.title === "Kelola Pesanan"
           ? formatBadge(summary?.readyToShip)
-          : item.title === "Stok Mismatch"
+          : item.url === "/inventory/mismatch"
             ? formatBadge(kpi?.mismatch?.total)
             : item.badge;
     if (!item.items) return { ...item, badge };
@@ -75,7 +75,7 @@ export function AppSidebar() {
       ...child,
       badge: child.title === "Kelola Pesanan"
         ? formatBadge(summary?.readyToShip)
-        : child.title === "Stok Mismatch"
+        : child.url === "/inventory/mismatch"
           ? formatBadge(kpi?.mismatch?.total)
           : child.badge,
     }));

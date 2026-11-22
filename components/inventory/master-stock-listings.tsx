@@ -30,7 +30,7 @@ import type { ListingStock, MasterStockRow } from "@/lib/inventory/master-stock.
 import { numberFormat as fmt } from "@/components/inventory/master-stock-dialogs";
 
 export const stockStatusLabel = (status: string) =>
-  status === "DISABLED" ? "Push nonaktif" : status === "SUCCESS" ? "Sinkron" : status === "FAILED" ? "Gagal" : "Menunggu";
+  status === "DISABLED" ? "Pengiriman ditahan" : status === "SUCCESS" ? "Sesuai data terakhir" : status === "FAILED" ? "Pembaruan gagal" : "Menunggu pembaruan";
 
 /** Nama listing: judul marketplace → SKU seller → channel SKU. */
 export const listingName = (listing: ListingStock) =>
@@ -45,9 +45,9 @@ export const isListingMismatch = (listing: ListingStock) =>
 
 const FILTERS = [
   { id: "all", label: "Semua" },
-  { id: "mismatch", label: "Mismatch" },
-  { id: "baseline", label: "Belum baseline" },
-  { id: "pushoff", label: "Push nonaktif" },
+  { id: "mismatch", label: "Angka berbeda" },
+  { id: "baseline", label: "Stok awal belum dikonfirmasi" },
+  { id: "pushoff", label: "Pengiriman ditahan" },
 ] as const;
 type ListingFilter = (typeof FILTERS)[number]["id"];
 
@@ -149,7 +149,7 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
       const result = await response.json().catch(() => null);
       if (!response.ok || result?.success !== true) throw new Error(result?.error ?? "Pengaturan push toko belum tersimpan.");
       setPushOff((state) => ({ ...state, [group.accountId]: next }));
-      message(`Push stok ${group.store} ${next ? "diaktifkan" : "dinonaktifkan"}.`);
+      message(`Izin pengiriman stok ${group.store} ${next ? "diaktifkan. Pengiriman tetap mengikuti konfirmasi stok awal dan pengaturan lainnya" : "dinonaktifkan"}.`);
       refresh();
     } catch (cause) {
       message(cause instanceof Error ? cause.message : "Pengaturan push toko gagal disimpan.");
@@ -173,10 +173,10 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
           <Info aria-hidden="true" className="size-4 shrink-0" />
           <p className="min-w-0 flex-1">
-            {fmt(baselineCount)} listing belum punya baseline stok terkonfirmasi. Push stok ditahan untuk brand ini sampai baseline dikonfirmasi.
+            Stok awal gudang belum dikonfirmasi. Pengiriman ke {fmt(baselineCount)} produk toko ditahan. Hitung barang fisik terlebih dahulu, lalu minta penanggung jawab meninjau izin pengiriman.
           </p>
           <Button size="sm" variant="outline" asChild>
-            <a href="/inventory/settings">Konfirmasi baseline</a>
+            <a href="/inventory/settings#stock-delivery">Tinjau stok awal &amp; izin</a>
           </Button>
         </div>
       )}
@@ -194,11 +194,12 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
       )}
 
       {!row.listings.length && (
-        <PageState title="Belum ada listing terhubung" description="Hubungkan SKU ini melalui Mapping Stok." />
+        <PageState title="Belum terhubung ke produk toko" description="Buka Hubungkan Produk Antar Toko, lalu pilih barang dan varian yang sama." />
       )}
 
       {row.listings.length > 0 && (
         <>
+          <p className="text-xs leading-relaxed text-muted-foreground">Stok toko tercatat adalah data terakhir yang berhasil dibaca dari marketplace. Bandingkan dengan target stok toko dan periksa tanggal datanya. Angka target belum membuktikan stok berhasil dikirim.</p>
           <div className="flex flex-wrap items-center gap-2">
             {FILTERS.map((item) => {
               const count = item.id === "mismatch" ? mismatchCount
@@ -235,7 +236,7 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
               <span className="font-medium text-foreground">{fmt(chosen.length)} listing dipilih</span>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => syncMany(chosen)}>
-                <RefreshCw className="size-3" />Sinkron ulang terpilih
+                <RefreshCw className="size-3" />Kirim ulang stok terpilih
               </Button>
               <Button size="sm" disabled={busy} onClick={() => allocate(chosen)}>Atur alokasi terpilih</Button>
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Batal pilih</Button>
@@ -261,7 +262,7 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                     type="button"
                     onClick={() => toggleCollapsed(group.accountId)}
                     aria-expanded={!isCollapsed}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    className="flex w-full min-w-0 flex-none items-center gap-2 text-left sm:w-auto sm:flex-1"
                   >
                     {platformLogo(group.platform, 18)}
                     <span className="truncate text-sm font-semibold text-foreground">{group.store}</span>
@@ -269,19 +270,19 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                     <ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${isCollapsed ? "" : "rotate-180"}`} />
                   </button>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => syncMany(group.listings)}>
-                    <RefreshCw className="size-3" />Sinkron semua
+                    <RefreshCw className="size-3" />Kirim stok barang ini
                   </Button>
                   <button
                     type="button"
                     role="switch"
                     aria-checked={pushOn}
-                    aria-label={`${pushOn ? "Nonaktifkan" : "Aktifkan"} push stok ${group.store}`}
+                    aria-label={`${pushOn ? "Nonaktifkan" : "Aktifkan"} izin pengiriman stok ${group.store}`}
                     disabled={pushing}
                     onClick={() => void togglePush(group)}
                     className={`${control} ${pushOn ? "border-success/40 bg-success/10 text-success" : "border-border bg-background text-muted-foreground"} disabled:opacity-60`}
                   >
                     {pushing ? <Loader2 className="size-3 animate-spin" /> : null}
-                    Push {pushing ? "menyimpan…" : pushOn ? "aktif" : "nonaktif"}
+                    Izin toko {pushing ? "menyimpan…" : pushOn ? "aktif" : "nonaktif"}
                   </button>
                 </div>
 
@@ -292,9 +293,9 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                         <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted-foreground">
                           <th scope="col" className="w-8 px-3 py-2" aria-label="Pilih" />
                           <th scope="col" className="px-2 py-2 text-left font-medium">Nama listing / SKU</th>
-                          <th scope="col" className="px-2 py-2 text-right font-medium">Tampil di marketplace</th>
-                          <th scope="col" className="px-2 py-2 text-right font-medium">Dikirim</th>
-                          <th scope="col" className="px-2 py-2 text-left font-medium">Terakhir sinkron</th>
+                          <th scope="col" className="px-2 py-2 text-right font-medium">Stok toko tercatat</th>
+                          <th scope="col" className="px-2 py-2 text-right font-medium">Target stok toko</th>
+                          <th scope="col" className="px-2 py-2 text-left font-medium">Data toko diperbarui</th>
                           <th scope="col" className="px-2 py-2 text-left font-medium">Status</th>
                           <th scope="col" className="w-10 px-2 py-2 text-right font-medium" aria-label="Aksi" />
                         </tr>
@@ -336,7 +337,7 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                                       </button>
                                       <Tooltip>
                                         <TooltipTrigger asChild>
-                                          <button type="button" className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted" aria-label="Cara angka Dikirim dihitung">
+                                          <button type="button" className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-muted" aria-label="Cara target stok toko dihitung">
                                             <Info className="size-3" aria-hidden="true" />
                                           </button>
                                         </TooltipTrigger>
@@ -386,7 +387,7 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                                     </DropdownMenuLabel>
                                     <DropdownMenuItem onSelect={() => allocate([listing])}>Atur alokasi</DropdownMenuItem>
                                     <DropdownMenuItem disabled={busy} onSelect={() => retry(listing)}>
-                                      <RefreshCw className="size-3.5" />Sinkron ulang
+                                      <RefreshCw className="size-3.5" />Kirim ulang stok
                                     </DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onSelect={() => void copyId(listing)}>

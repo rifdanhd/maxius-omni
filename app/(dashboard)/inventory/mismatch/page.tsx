@@ -216,7 +216,7 @@ export default function SyncMismatchPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Masalah Pengiriman Stok (Stok Mismatch)
+            Masalah Pengiriman Stok
           </h1>
           <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-muted-foreground">
             Pantau pembaruan stok yang gagal dikirim atau sedang menunggu percobaan ulang; mulai dengan membaca pesan gagal dan toko tujuan, lalu pilih Coba Lagi setelah penyebabnya ditangani. Halaman ini tidak membandingkan stok aktual toko dengan stok gudang.

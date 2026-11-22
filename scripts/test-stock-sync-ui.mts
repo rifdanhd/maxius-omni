@@ -13,7 +13,7 @@ const row: MasterStockRow = {
     status: "DISABLED", error: null, blockedReason: "Push stok dinonaktifkan untuk toko ini.", lastSyncedAt: null,
     allocation: { mode: "FULL", value: 100, buffer: 0 }, defaultAllocation: { mode: "FULL", value: 100, buffer: 0 }, quantity: 90, inheritsAllocation: true }],
 };
-const bundle = await build({ stdin: { contents: `import React from "react";import {createRoot} from "react-dom/client";import Settings from "./app/(dashboard)/inventory/settings/page";import Stores from "./components/settings/StoreIntegration";import {MasterStockListings} from "./components/inventory/master-stock-listings";createRoot(document.getElementById("root")).render(<><Settings/><MasterStockListings row={${JSON.stringify(row)}} busy={false} allocate={()=>{}} retry={()=>{}} message={()=>{}}/><Stores/></>);`, resolveDir: process.cwd(), loader: "tsx" }, tsconfig: "tsconfig.json", bundle: true, write: false, platform: "browser", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"', "process.env": '{}' } });
+const bundle = await build({ stdin: { contents: `import React from "react";import {createRoot} from "react-dom/client";import Settings from "./app/(dashboard)/inventory/settings/page";import Stores from "./components/settings/StoreIntegration";import {MasterStockListings} from "./components/inventory/master-stock-listings";createRoot(document.getElementById("root")).render(<><Settings/><MasterStockListings row={${JSON.stringify(row)}} busy={false} allocate={()=>{}} retry={()=>{}} syncMany={()=>{}} refresh={()=>{}} message={()=>{}}/><Stores/></>);`, resolveDir: process.cwd(), loader: "tsx" }, tsconfig: "tsconfig.json", bundle: true, write: false, platform: "browser", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"', "process.env": '{}' } });
 const css = readdirSync(".next/static/css", { recursive: true }).filter((name) => String(name).endsWith(".css")).map((name) => readFileSync(path.join(".next/static/css", String(name)), "utf8")).join("\n");
 const server = http.createServer((req, res) => {
   if (req.url === "/app.js") { res.setHeader("Content-Type", "application/javascript"); res.end(bundle.outputFiles[0].contents); }
@@ -29,24 +29,30 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 } }); const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     let saved: Record<string, unknown> | undefined;
-    const settings = { lowStockDefaultThreshold: 5, notifyLowStock: true, notifyLowStockEmail: false, stockPushEnabled: true, syncPushShopee: true, syncPushTiktok: true, syncPushTokopedia: false, opnameReminderFrequency: "monthly" };
+    const settings = { lowStockDefaultThreshold: 5, notifyLowStock: true, notifyLowStockEmail: false, stockBaselineReady: false, stockPushEnabled: true, syncPushShopee: true, syncPushTiktok: true, syncPushTokopedia: false, opnameReminderFrequency: "monthly" };
     await page.route("**/api/inventory/settings", async (route) => {
       if (route.request().method() === "PUT") saved = route.request().postDataJSON();
-      await route.fulfill({ json: { settings: saved ?? settings, pushRuntime: { globalEnabled: false } } });
+      await route.fulfill({ json: { settings: { ...settings, ...saved }, pushRuntime: { globalEnabled: false } } });
     });
     let storeEnabled = true;
     await page.route("**/api/stores", (route) => route.fulfill({ json: [{ id: "store", name: "Toko fixture", platform: "SHOPEE", status: "connected", stockPushEnabled: storeEnabled }, { id: "other-store", name: "Toko lain", platform: "TIKTOK_SHOP", status: "connected", stockPushEnabled: false }] }));
     await page.route("**/api/stores/store", async (route) => { storeEnabled = route.request().postDataJSON().stockPushEnabled; await route.fulfill({ json: { success: true, id: "store", stockPushEnabled: storeEnabled } }); });
     await page.goto(`http://127.0.0.1:${address.port}`);
-    await expect(page.getByText("Push stok sedang dinonaktifkan pada server.", { exact: false })).toBeVisible();
-    await expect(page.getByText("Push nonaktif", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pengiriman stok sedang dinonaktifkan pada server.", { exact: false })).toBeVisible();
+    await page.getByRole("switch", { name: "Konfirmasi stok awal gudang sudah diperiksa" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("antrean yang tertahan dapat mulai mengirim angka stok sungguhan");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Batal", exact: true }).click();
+    assert.equal(Object.keys(saved ?? {}).length, 0, "Membatalkan konfirmasi stok awal tidak boleh mengubah pengaturan.");
+    await expect(page.getByRole("button", { name: /Pengiriman ditahan/ })).toBeVisible();
     await expect(page.getByText("Push stok dinonaktifkan untuk toko ini.", { exact: true })).toBeVisible();
     const shopee = page.locator("label").filter({ has: page.getByText("Shopee", { exact: true }) }).getByRole("switch");
     await expect(shopee).toBeEnabled(); await shopee.click();
-    await page.getByRole("button", { name: "Simpan Pengaturan" }).click();
+    await page.getByRole("button", { name: "Simpan Pengaturan" }).first().click();
     await expect.poll(() => saved?.syncPushShopee).toBe(false);
     assert.equal(saved?.stockPushEnabled, true, "Mengubah toggle platform tidak mengubah gate brand");
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.screenshot({ path: `.next-e2e/qa/stock-sync-settings-${width}.png`, fullPage: true });
+    const overflow = await page.evaluate(() => Array.from(document.body.querySelectorAll("*")).filter((element) => element.getBoundingClientRect().right > innerWidth + 1).map((element) => ({ tag: element.tagName, className: element.className, text: element.textContent?.slice(0, 80) })).slice(0, 8));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), JSON.stringify(overflow));
     await page.getByRole("button", { name: "Nonaktifkan push stok Toko fixture", exact: true }).click();
     await expect(page.getByRole("button", { name: "Aktifkan push stok Toko fixture", exact: true })).toBeVisible();
     assert.equal(storeEnabled, false);

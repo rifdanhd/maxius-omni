@@ -28,13 +28,14 @@ import type { ListingStock, MasterStockResult, MasterStockRow, MasterStockTab } 
 import { AllocationDialog, inventoryRequest, numberFormat as fmt, StockChangeDialog } from "@/components/inventory/master-stock-dialogs";
 import { MasterStockProduct } from "@/components/inventory/master-stock-product";
 import { StockImportDialog } from "@/components/inventory/stock-import-dialog";
+import { StockWorkflowGuide } from "@/components/inventory/stock-workflow-guide";
 
 const TABS: Array<[MasterStockTab, string, string]> = [
   ["all", "Semua", "Jumlah SKU master sesuai filter. Setiap SKU dihitung sekali."],
   ["empty", "Habis", "Bisa Dijual = 0. Arsip dan produk nonaktif disembunyikan secara default."],
   ["low", "Menipis", "Bisa Dijual di atas nol dan tidak melebihi minimum SKU atau produk induk."],
   ["failed", "Sinkron gagal", "SKU dengan minimal satu listing gagal. Listing lain tetap diproses."],
-  ["unmapped", "Belum mapping", "SKU pusat tanpa listing terhubung. Konflik SKU seller masuk tinjauan Mapping Stok."],
+  ["unmapped", "Belum terhubung", "Varian gudang yang belum terhubung ke produk toko. Cocokkan barang melalui Hubungkan Produk Antar Toko."],
   ["oversells", "Oversell", "Jumlah SKU dengan permintaan aktif belum terpenuhi dan belum memotong stok melebihi Bisa Dijual. Bukan jumlah log atau order historis."],
 ];
 
@@ -166,7 +167,7 @@ export default function MasterStockPage() {
     setSelected(new Set());
   }
   function saved() {
-    setNotice("Perubahan disimpan. Pengiriman stok sedang menunggu diproses.");
+    setNotice("Perubahan disimpan. Buka Rincian toko untuk memeriksa hasilnya; pengiriman tetap mengikuti izin stok awal dan pengaturan setiap toko.");
     setSelected(new Set());
     setRevision((value) => value + 1);
   }
@@ -254,7 +255,7 @@ export default function MasterStockPage() {
               </TooltipContent>
             </Tooltip>
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">Buka produk untuk melihat varian dan mengubah stok masing-masing SKU.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Cari barang, buka variannya, lalu lihat stok gudang dan hasil pembaruan di tiap toko.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" disabled={busy} onClick={() => setImporting(true)}>
@@ -273,6 +274,8 @@ export default function MasterStockPage() {
           </Button>
         </div>
       </header>
+
+      <StockWorkflowGuide current="verify" />
 
       {error && <ErrorFeedback error={error} action={<Button variant="outline" onClick={() => setRevision((value) => value + 1)}>Muat ulang</Button>} />}
       {notice && <Feedback variant="info" title="Perubahan stok" description={notice} action={<Button size="sm" variant="ghost" onClick={() => setNotice(null)}>Tutup</Button>} />}
@@ -357,11 +360,12 @@ export default function MasterStockPage() {
             <Button variant="outline" disabled={busy} onClick={() => setRevision((value) => value + 1)} aria-label="Perbarui status stok">
               <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setAutoRefreshPaused((p) => !p)} aria-label={autoRefreshPaused ? "Nyalakan refresh otomatis" : "Matikan refresh otomatis"}>
-              {autoRefreshPaused ? "Nyalakan Otomatis" : "Matikan Otomatis"}
+            <Button variant="outline" size="sm" onClick={() => setAutoRefreshPaused((p) => !p)} aria-label={autoRefreshPaused ? "Lanjutkan pembaruan tampilan" : "Jeda pembaruan tampilan"} aria-pressed={autoRefreshPaused}>
+              {autoRefreshPaused ? "Lanjutkan pembaruan tampilan" : "Jeda pembaruan tampilan"}
             </Button>
             {hasActiveFilters && <Button size="sm" variant="ghost" onClick={resetFilters}><FilterX className="size-4" />Reset</Button>}
           </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">Pembaruan tampilan hanya memuat ulang data halaman setiap 5 detik. Tombol jeda tidak mengubah pengiriman stok ke toko.</p>
           <details className="group">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
               <SlidersHorizontal className="size-3.5" />Filter &amp; tampilan
@@ -408,7 +412,7 @@ export default function MasterStockPage() {
                 <option value="comfortable">Nyaman</option>
                 <option value="compact">Ringkas</option>
               </select>
-                <Link href="/products/mapping" className="font-medium text-primary hover:underline">Mapping Stok</Link>
+                <Link href="/products/mapping" className="font-medium text-primary hover:underline">Hubungkan Produk Antar Toko</Link>
               </div>
             </div>
             {data && data.archivedCounts.empty > 0 && <p className="mt-2 text-xs text-muted-foreground">{fmt(data.archivedCounts.empty)} varian habis berada pada produk arsip atau nonaktif.</p>}
