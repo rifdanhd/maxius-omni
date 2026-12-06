@@ -1,3 +1,5 @@
+import { shopeeProductStatus } from "@/lib/services/shopee-product-status";
+
 export type MappingStatus = "connected" | "unlinked" | "failed";
 
 export type ShopeeListingRow = {
@@ -35,7 +37,7 @@ export function mappingStatus(row: ShopeeListingRow): MappingStatus {
 }
 
 export const mappingLabels: Record<MappingStatus, string> = {
-  connected: "Terhubung", unlinked: "Belum terhubung", failed: "Gagal sinkron",
+  connected: "Terhubung", unlinked: "Belum terhubung ke katalog pusat", failed: "Gagal sinkron",
 };
 
 export function fmtNumber(value: number) {
@@ -53,7 +55,8 @@ export function statusLabel(status?: string | null) {
     SELLER_DEACTIVATED: "Dinonaktifkan penjual", PLATFORM_DEACTIVATED: "Dinonaktifkan marketplace",
     FREEZE: "Dibekukan", DRAFT: "Draf", PENDING: "Menunggu peninjauan", DELETED: "Dihapus",
   };
-  return status ? labels[status.toUpperCase()] ?? status : "Status belum tersedia";
+  const normalized = shopeeProductStatus(status ?? null);
+  return normalized ? labels[normalized] ?? normalized : "Status belum tersedia";
 }
 
 export function mappingHref(row: ShopeeListingRow) {

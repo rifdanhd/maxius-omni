@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { shopeeProductStatus } from "@/lib/services/shopee-product-status";
 import { logStockPush } from "@/lib/services/sync-log.util";
 import { applyMarketplaceCover } from "@/lib/services/gallery.service";
 import type { SyncPushItemResult } from "@/lib/services/sync.service";
@@ -180,6 +181,14 @@ export async function pushPriceToShopee(params: {
   }
 }
 
+function catalogImage(raw: string | null): string | null {
+  try {
+    const data = raw ? JSON.parse(raw) : null;
+    const image = data?.catalog_image_url ?? itemBaseImage(data ?? {});
+    return typeof image === "string" && /^https?:\/\//.test(image) ? image : null;
+  } catch { return null; }
+}
+
 export async function getShopeeAccounts(businessId: string) {
   const accounts = await prisma.platformAccount.findMany({
     where: { platform: "SHOPEE", businessId },
@@ -285,11 +294,11 @@ export async function listShopeeProducts(opts: {
         allMapped: m.variantId != null,
         platformProductId: m.platformProductId,
         platformTitle: m.platformTitle,
-        status: m.platformStatus,
+        status: shopeeProductStatus(m.platformStatus, m.platformStatusRaw),
         channelSkus: [m.channelSku],
         sellerSkus: m.sellerSku ? [m.sellerSku] : [],
         stockTotal: stock,
-        imageUrl: m.variant?.masterProduct?.imageUrl ?? null,
+        imageUrl: m.imageUrl ?? catalogImage(m.platformStatusRaw) ?? m.variant?.masterProduct?.imageUrl ?? null,
         lastSyncedAt: m.lastSyncedAt,
         failed: failed.has(JSON.stringify([m.accountId, m.channelSku, m.variantId])),
       });
@@ -297,7 +306,7 @@ export async function listShopeeProducts(opts: {
     }
     if (!g.imageUrl && m.variant?.masterProduct?.imageUrl) g.imageUrl = m.variant.masterProduct.imageUrl;
     if (!g.platformTitle && m.platformTitle) g.platformTitle = m.platformTitle;
-    if (!g.status && m.platformStatus) g.status = m.platformStatus;
+    if (!g.status && m.platformStatus) g.status = shopeeProductStatus(m.platformStatus, m.platformStatusRaw);
     if (m.variantId == null) g.allMapped = false;
     else if (!g.variantId) g.variantId = m.variantId;
     if (!g.channelSkus.includes(m.channelSku)) g.channelSkus.push(m.channelSku);

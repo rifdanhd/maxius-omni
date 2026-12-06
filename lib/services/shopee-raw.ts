@@ -48,5 +48,6 @@ export function shopeeRawWithModels(info: unknown, models: ShopeeModel[]): strin
     item_name: base.item_name,
     item_status: base.item_status,
     item_sku: base.item_sku,
+    catalog_image_url: base.catalog_image_url,
   });
 }
