@@ -117,6 +117,7 @@ export default function ShopeeMarketplacePage() {
   const [pendingSync, setPendingSync] = useState<{ products?: Array<{ accountId: string; productId: string }>; accountIds?: string[]; count: number; cursor?: ShopeeSyncCursor; completed?: number } | null>(null);
   const display = useShopeeDisplay();
   const [syncingAll, setSyncingAll] = useState(false);
+  const [pullProgress, setPullProgress] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState({ done: 0, total: 0 });
   const syncAbort = useRef<AbortController | null>(null);
   useEffect(() => () => syncAbort.current?.abort(), []);
@@ -199,7 +200,67 @@ export default function ShopeeMarketplacePage() {
     else void syncAll(scope);
   }
 
+  async function pullStores(scope: NonNullable<typeof pendingSync>) {
+    if (operationRef.current) return;
+    operationRef.current = true;
+    const controller = new AbortController();
+    syncAbort.current = controller;
+    setSyncingAll(true);
+    setSyncFailure(null);
+    const failures: string[] = [];
+    let products = 0;
+    const stores = connectedAccounts.filter((account) => !scope.accountIds || scope.accountIds.includes(account.id));
+    try {
+      if (!stores.length) throw new Error("Belum ada toko Shopee terhubung yang dipilih.");
+      for (const [index, account] of stores.entries()) {
+        let cursor: { statusIndex: number; offset: number } | null = { statusIndex: 0, offset: 0 };
+        let count = 0;
+        try {
+          while (cursor) {
+            if (controller.signal.aborted) return;
+            setPullProgress(`${storeName(account.label)} · toko ${index + 1}/${stores.length} · ${fmtNumber(count)} produk diambil`);
+            const res = await authFetch("/api/marketplace/shopee/products/pull", {
+              method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+              body: JSON.stringify({ accountId: account.id, cursor }),
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data?.ok) throw new Error(data?.error ?? `Pengambilan produk gagal (HTTP ${res.status}).`);
+            if (!Number.isInteger(data.items) || data.items < 0 || !("nextCursor" in data) ||
+                (data.nextCursor && (!Number.isInteger(data.nextCursor.statusIndex) || !Number.isInteger(data.nextCursor.offset) ||
+                  (data.nextCursor.statusIndex === cursor.statusIndex && data.nextCursor.offset <= cursor.offset)))) {
+              throw new Error("Progres produk tidak valid. Coba lagi.");
+            }
+            count += data.items;
+            products += data.items;
+            cursor = data.nextCursor;
+            setRefreshKey((value) => value + 1);
+            if (cursor) await new Promise<void>((resolve) => setTimeout(resolve, 650));
+          }
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          failures.push(`${storeName(account.label)}: ${error instanceof Error ? error.message : "Gagal mengambil produk"}`);
+        }
+      }
+      if (failures.length) throw new Error(failures.join(" · "));
+      notify("success", `${fmtNumber(products)} produk Shopee diperbarui dari ${stores.length} toko.`, {
+        details: "Produk baru ditampilkan tanpa mengubah stok gudang. Hubungkan variannya ke katalog pusat melalui Atur mapping.",
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const detail = error instanceof Error ? error.message : "Gagal mengambil produk Shopee.";
+        setSyncFailure({ message: "Sebagian data produk belum berhasil diambil. Data yang sudah masuk tetap tersimpan.", detail, scope });
+        notify("error", "Pengambilan produk belum selesai.", { details: detail });
+      }
+    } finally {
+      operationRef.current = false;
+      setSyncingAll(false);
+      setPullProgress(null);
+      setRefreshKey((value) => value + 1);
+    }
+  }
+
   async function syncAll(scope: NonNullable<typeof pendingSync>) {
+    if (!scope.products) return pullStores(scope);
     if (operationRef.current) return;
     operationRef.current = true;
     const controller = new AbortController();
@@ -318,7 +379,7 @@ export default function ShopeeMarketplacePage() {
 
   return (
     <div className="min-w-0 p-3 sm:p-6 [&_button]:focus-visible:ring-2 [&_button]:focus-visible:ring-ring [&_input]:focus-visible:ring-2 [&_input]:focus-visible:ring-ring [&_select]:focus-visible:ring-2 [&_select]:focus-visible:ring-ring">
-      {syncingAll && <div role="status" className="mb-4 rounded-lg border border-border bg-muted/40 p-4 text-sm">Memperbarui data Shopee · <strong>{fmtNumber(syncProgress.done)} / {fmtNumber(syncProgress.total)} produk</strong><p className="mt-1 text-xs text-muted-foreground">Tetap buka halaman ini sampai selesai. Stok katalog pusat tidak diubah.</p></div>}
+      {syncingAll && <div role="status" className="mb-4 rounded-lg border border-border bg-muted/40 p-4 text-sm">Memperbarui data Shopee · <strong>{pullProgress ?? `${fmtNumber(syncProgress.done)} / ${fmtNumber(syncProgress.total)} produk`}</strong><p className="mt-1 text-xs text-muted-foreground">Tetap buka halaman ini sampai selesai. Stok katalog pusat tidak diubah.</p></div>}
       {syncFailure && <Feedback variant="error" title="Sinkron gagal" description={syncFailure.message} details={syncFailure.detail} className="mb-4" action={<>
         {/koneksi toko|belum memiliki toko/i.test(syncFailure.message) ? <Button variant="outline" asChild><Link href="/settings/accounts">Perbarui koneksi</Link></Button> : <Button variant="outline" disabled={busy} onClick={() => void syncAll(syncFailure.scope)}>Coba lagi</Button>}
         <Button variant="ghost" onClick={() => setSyncFailure(null)}>Tutup pesan</Button>
@@ -328,7 +389,7 @@ export default function ShopeeMarketplacePage() {
           <DialogContent className="p-0" showCloseButton={!importing}>
             <div className="flex items-center justify-between border-b border-border px-5 py-3">
               <DialogHeader className="pr-6 text-left">
-                <DialogTitle>Impor produk dari Shopee</DialogTitle>
+                <DialogTitle>Impor produk ke katalog pusat</DialogTitle>
                 <DialogDescription>Tambahkan listing aktif ke katalog pusat. Produk lama yang sudah terhubung tetap diperbarui.</DialogDescription>
               </DialogHeader>
             </div>
@@ -410,7 +471,7 @@ export default function ShopeeMarketplacePage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Perbarui data {pendingSync?.products ? "produk terpilih" : "toko"}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingSync?.products ? `${fmtNumber(pendingSync.count)} produk terpilih` : `${pendingSync?.accountIds?.length ?? accounts.length} toko, sekitar ${fmtNumber(pendingSync?.count ?? 0)} produk tercatat`} akan diperiksa ke Shopee. Proses dapat memerlukan beberapa menit dan mengambil stok, judul, serta status terbaru. Stok katalog pusat tidak diubah.
+              {pendingSync?.products ? `${fmtNumber(pendingSync.count)} produk terpilih` : `${pendingSync?.accountIds?.length ?? accounts.length} toko, sekitar ${fmtNumber(pendingSync?.count ?? 0)} produk tercatat`} akan diperiksa ke Shopee. Produk baru juga akan ditampilkan. Proses mengambil stok, judul, gambar, harga, serta status terbaru dan dapat memerlukan beberapa menit. Stok katalog pusat tidak diubah.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => { if (pendingSync) void syncAll(pendingSync); }}>Perbarui sekarang</AlertDialogAction></AlertDialogFooter>
@@ -428,12 +489,12 @@ export default function ShopeeMarketplacePage() {
           <div className="flex flex-wrap items-center gap-2">
             <Tooltip><TooltipTrigger asChild><span tabIndex={connectedAccounts.length === 0 ? 0 : undefined}>
               <Button variant="outline" className="min-h-11" onClick={() => { setImportAccounts((accountFilter.length ? accountFilter : connectedAccounts.map((account) => account.id)).slice(0, 1)); setImportOpen(true); }} disabled={loading || connectedAccounts.length === 0 || busy}>
-                <Download aria-hidden="true" />{importing ? "Mengimpor..." : "Impor dari Shopee"}
+                <Download aria-hidden="true" />{importing ? "Mengimpor..." : "Impor ke katalog pusat"}
               </Button></span></TooltipTrigger><TooltipContent className="max-w-xs">{connectedAccounts.length === 0 ? "Hubungkan toko melalui Pengaturan Toko terlebih dahulu." : "Tambahkan produk dan varian baru ke katalog pusat. Produk yang sudah terhubung tidak diimpor ulang."}</TooltipContent></Tooltip>
             <Tooltip><TooltipTrigger asChild><span tabIndex={connectedAccounts.length === 0 ? 0 : undefined}>
               <Button className="min-h-11" onClick={() => requestSync()} disabled={loading || connectedAccounts.length === 0 || busy} aria-busy={syncingAll}>
-                {syncingAll ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}{syncingAll ? "Menyinkronkan..." : "Perbarui Data"}
-              </Button></span></TooltipTrigger><TooltipContent className="max-w-xs">Ambil stok, judul, gambar, dan status terbaru dari Shopee untuk toko yang dipilih. Tidak mengirim perubahan stok katalog pusat.</TooltipContent></Tooltip>
+                {syncingAll ? <Loader2 className="animate-spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}{syncingAll ? "Menyinkronkan..." : "Ambil / Perbarui Produk"}
+              </Button></span></TooltipTrigger><TooltipContent className="max-w-xs">Ambil produk baru dan perbarui data produk dari toko Shopee yang dipilih. Tidak mengirim perubahan stok katalog pusat.</TooltipContent></Tooltip>
           </div>
           <p className="text-xs text-muted-foreground" aria-live="polite" title="Waktu pembaruan produk terbaru pada toko terpilih, bukan waktu seluruh toko selesai disinkronkan.">Terakhir disinkronkan: {loading ? "Memuat..." : fmtDate(lastSyncedAt)}</p>
         </div>
@@ -553,7 +614,7 @@ export default function ShopeeMarketplacePage() {
           {Array.from({ length: 5 }, (_, index) => <div key={index} className="flex items-center gap-4 rounded-lg border border-border p-3"><Skeleton className="size-10 shrink-0" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div><Skeleton className="h-6 w-16" /></div>)}
         </div> : error ? <PageState variant="error" title="Produk belum dapat dimuat" description={friendlyError(error)} details={error} action={<Button variant="outline" onClick={() => setRefreshKey((key) => key + 1)}>Coba lagi</Button>} /> : rows.length === 0 ? <div className="space-y-3 p-6 text-center text-sm">
           <PackageOpen size={28} className="mx-auto text-muted-foreground" aria-hidden="true" />
-          {q.trim() || filterActive || mappingFilter !== "all" || tab !== "all" ? <><p>Tidak ada produk yang cocok dengan pencarian dan filter.</p><Button variant="outline" onClick={() => { setSearchInput(""); setQ(""); setAccountFilter([]); setMappingFilter("all"); setTab("all"); setPage(1); }}>Hapus pencarian dan filter</Button></> : <><p>Belum ada produk Shopee di katalog pusat.</p>{accounts.length > 0 ? <Button variant="outline" onClick={() => { setImportAccounts(accounts.slice(0, 1).map((account) => account.id)); setImportOpen(true); }} disabled={busy}><Download aria-hidden="true" />Impor dari Shopee</Button> : <Button variant="outline" asChild><Link href="/settings/accounts">Hubungkan toko Shopee</Link></Button>}</>}
+          {q.trim() || filterActive || mappingFilter !== "all" || tab !== "all" ? <><p>Tidak ada produk yang cocok dengan pencarian dan filter.</p><Button variant="outline" onClick={() => { setSearchInput(""); setQ(""); setAccountFilter([]); setMappingFilter("all"); setTab("all"); setPage(1); }}>Hapus pencarian dan filter</Button></> : <><p>Belum ada data produk Shopee. Ambil produk dari toko untuk menampilkannya di sini.</p>{accounts.length > 0 ? <Button variant="outline" onClick={() => requestSync()} disabled={busy || connectedAccounts.length === 0}><Download aria-hidden="true" />Ambil produk Shopee</Button> : <Button variant="outline" asChild><Link href="/settings/accounts">Hubungkan toko Shopee</Link></Button>}</>}
         </div> : <ShopeeProductList rows={rows} selected={selected} onToggleRow={toggleRow} onToggleAll={toggleAll} sort={sort} onSort={(value) => { setSort(value); setPage(1); }} density={display.density} threshold={display.threshold} busy={busy} onDetail={(row, trigger) => { setDetailReturnFocus(trigger); setDetail(row); }} onSync={requestSync} />}
 
         {total > 0 && (
