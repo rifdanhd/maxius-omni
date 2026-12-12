@@ -22,7 +22,7 @@ import { prisma } from "@/lib/db/prisma";
  * - Batas hari = Asia/Jakarta (AT TIME ZONE, sama dengan analytics-agg).
  */
 
-export const OMSET_EXCLUDE_STATUSES = ["CANCELLED", "REFUNDED", "RETURNED"];
+export const OMSET_EXCLUDE_STATUSES = ["CANCELLED", "CANCEL", "REFUNDED", "RETURNED"];
 
 const DAY_MS = 86_400_000;
 
@@ -248,7 +248,8 @@ export async function getOmset(
   const [buckets, byPlatform, byAccount, byCategory] = await Promise.all([
     prisma.$queryRaw<Array<{ bucket: string; orders: bigint; revenue: number | null; units: bigint | null }>>(Prisma.sql`
       WITH revenue AS (
-        SELECT oi."orderId" AS oid, SUM(COALESCE(oi.price, 0) * oi.qty) AS rev,
+        SELECT oi."orderId" AS oid,
+               CASE WHEN COUNT(oi.price) = COUNT(*) THEN SUM(oi.price * oi.qty) END AS rev,
                SUM(oi.qty) AS units
         FROM "OrderItem" oi
         JOIN "Order" o2 ON o2.id = oi."orderId"
@@ -273,7 +274,8 @@ export async function getOmset(
     `),
     prisma.$queryRaw<Array<{ platform: string; orders: bigint; revenue: number | null; units: bigint | null }>>(Prisma.sql`
       WITH revenue AS (
-        SELECT oi."orderId" AS oid, SUM(COALESCE(oi.price, 0) * oi.qty) AS rev,
+        SELECT oi."orderId" AS oid,
+               CASE WHEN COUNT(oi.price) = COUNT(*) THEN SUM(oi.price * oi.qty) END AS rev,
                SUM(oi.qty) AS units
         FROM "OrderItem" oi
         JOIN "Order" o2 ON o2.id = oi."orderId"
@@ -298,7 +300,8 @@ export async function getOmset(
     `),
     prisma.$queryRaw<Array<{ accountId: string; orders: bigint; revenue: number | null; units: bigint | null }>>(Prisma.sql`
       WITH revenue AS (
-        SELECT oi."orderId" AS oid, SUM(COALESCE(oi.price, 0) * oi.qty) AS rev,
+        SELECT oi."orderId" AS oid,
+               CASE WHEN COUNT(oi.price) = COUNT(*) THEN SUM(oi.price * oi.qty) END AS rev,
                SUM(oi.qty) AS units
         FROM "OrderItem" oi
         JOIN "Order" o2 ON o2.id = oi."orderId"
