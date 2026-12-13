@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal, PackageOpen, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronUp, MoreHorizontal, PackageOpen, RefreshCw } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Feedback } from "@/components/ui/feedback";
 import { Button } from "@/components/ui/button";
@@ -11,9 +11,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { fmtDate, fmtNumber, mappingHref, mappingLabels, mappingStatus, productTitle, sellerSkuLabel, statusLabel, storeName, type ShopeeListingRow } from "./presentation";
+import { fmtDate, fmtNumber, mappingHref, mappingLabels, mappingStatus, productTitle, statusLabel, storeName, type ShopeeListingRow } from "./presentation";
 
-function ProductInfo({ row, compact, full = false }: { row: ShopeeListingRow; compact: boolean; full?: boolean }) {
+function ProductInfo({ row, compact, full = false, isExpanded, onExpand }: { row: ShopeeListingRow; compact: boolean; full?: boolean; isExpanded?: boolean; onExpand?: () => void }) {
   const title = productTitle(row);
   return <div className="flex min-w-0 items-start gap-3">
     <div className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground", compact ? "size-8" : "size-10")}>
@@ -26,16 +26,22 @@ function ProductInfo({ row, compact, full = false }: { row: ShopeeListingRow; co
       {full ? <h3 className="break-words font-semibold leading-snug">{title}</h3> : <Tooltip><TooltipTrigger asChild><span tabIndex={0} className="line-clamp-2 break-words font-semibold leading-snug outline-none focus-visible:ring-2 focus-visible:ring-ring" title={title}>{title}</span></TooltipTrigger>
         <TooltipContent className="max-w-xs">{title}</TooltipContent></Tooltip>}
       <p className="mt-1 text-xs text-muted-foreground">{statusLabel(row.status)}{row.variantCount > 1 && ` · ${fmtNumber(row.variantCount)} varian`}</p>
+      {row.variantCount > 1 && onExpand && <button
+        onClick={onExpand}
+        className="text-xs text-foreground hover:underline mt-1 inline-flex items-center gap-1"
+      >
+        {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+        Lihat {row.variantCount} varian
+      </button>}
     </div>
   </div>;
 }
 
 function Stock({ row, threshold }: { row: ShopeeListingRow; threshold: number }) {
   const label = row.stockTotal === 0 ? "Habis" : row.stockTotal < threshold ? "Menipis" : null;
-  return <div className="flex flex-col items-end gap-1" title={row.variantCount > 1 ? "Total stok semua varian di toko Shopee (stok marketplace, bukan stok pusat)" : "Stok produk di toko Shopee"}>
+  return <div className="flex flex-col items-end gap-1" title={row.variantCount > 1 ? "Total stok seluruh varian produk di toko ini" : "Stok produk di marketplace"}>
     <span className="font-semibold tabular-nums">{fmtNumber(row.stockTotal)}</span>
     {label && <StatusBadge status={label === "Habis" ? "out" : "low"} />}
-    <span className="text-[10px] text-muted-foreground">Stok Shopee</span>
   </div>;
 }
 
@@ -77,18 +83,20 @@ type ProductListProps = {
   density: string;
   threshold: number;
   busy: boolean;
+  expanded: Set<string>;
+  onExpand: (key: string) => void;
   onDetail: (row: ShopeeListingRow, trigger: HTMLButtonElement | null) => void;
   onSync: (rows: ShopeeListingRow[]) => void;
 };
 
-export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, sort, onSort, density, threshold, busy, onDetail, onSync }: ProductListProps) {
+export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, sort, onSort, density, threshold, busy, expanded, onExpand, onDetail, onSync }: ProductListProps) {
   const compact = density === "compact";
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.key));
   const someSelected = rows.some((row) => selected.has(row.key));
   const cell = cn("px-4 align-top", compact ? "py-2" : "py-4");
   const columns = [
     { label: "Informasi Produk", field: "name", width: "min-w-[280px] w-[28%]" },
-    { label: "SKU Penjual", field: "sku", width: "min-w-32" },
+    { label: "SKU", field: "sku", width: "min-w-32" },
     { label: "Stok", field: "stock", width: "min-w-28 text-right" },
     { label: "Status Mapping", field: "mapping", width: "min-w-40" },
     { label: "Toko", field: "account", width: "min-w-40" },
@@ -115,19 +123,54 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => <tr key={row.key} data-testid="shopee-product-row" className="group border-b border-border last:border-0 hover:bg-muted/50">
-            <td className={cn(cell, "sticky left-0 z-10 w-14 min-w-14 bg-card group-hover:bg-muted")}><Checkbox aria-label={`Pilih ${productTitle(row)}`} checked={selected.has(row.key)} onCheckedChange={() => onToggleRow(row.key)} /></td>
-            <td className={cn(cell, "sticky left-14 z-10 max-w-xs bg-card group-hover:bg-muted")}><ProductInfo row={row} compact={compact} /></td>
-            <td className={cn(cell, "break-all font-mono text-xs")} title={sellerSkuLabel(row) ?? undefined}>
-              {sellerSkuLabel(row) ? <span className="line-clamp-2">{sellerSkuLabel(row)}</span> : <span className="text-muted-foreground">Belum tersedia</span>}
-              {row.variantCount > 1 && <p className="mt-1 text-[10px] font-sans text-muted-foreground">{fmtNumber(row.variantCount)} varian</p>}
-            </td>
-            <td className={cn(cell, "text-right")}><Stock row={row} threshold={threshold} /></td>
-            <td className={cell}><Mapping row={row} /></td>
-            <td className={cell}><StoreName row={row} /></td>
-            <td className={cn(cell, "text-xs text-muted-foreground")}>{fmtDate(row.lastSyncedAt)}</td>
-            <td className={cn(cell, "px-2")}><RowActions row={row} busy={busy} onDetail={onDetail} onSync={onSync} /></td>
-          </tr>)}
+          {rows.map((row) => {
+            const isExpanded = expanded.has(row.key);
+            return (
+              <>
+                <tr key={row.key} data-testid="shopee-product-row" className="group border-b border-border last:border-0 hover:bg-muted/50">
+                  <td className={cn(cell, "sticky left-0 z-10 w-14 min-w-14 bg-card group-hover:bg-muted")}><Checkbox aria-label={`Pilih ${productTitle(row)}`} checked={selected.has(row.key)} onCheckedChange={() => onToggleRow(row.key)} /></td>
+                  <td className={cn(cell, "sticky left-14 z-10 max-w-xs bg-card group-hover:bg-muted")}><ProductInfo row={row} compact={compact} isExpanded={isExpanded} onExpand={() => onExpand(row.key)} /></td>
+                  <td className={cn(cell, "break-all font-mono text-xs")}>{row.variantCount > 1 ? `${fmtNumber(row.variantCount)} SKU` : row.channelSku ?? "-"}</td>
+                  <td className={cn(cell, "text-right")}><Stock row={row} threshold={threshold} /></td>
+                  <td className={cell}><Mapping row={row} /></td>
+                  <td className={cell}><StoreName row={row} /></td>
+                  <td className={cn(cell, "text-xs text-muted-foreground")}>{fmtDate(row.lastSyncedAt)}</td>
+                  <td className={cn(cell, "px-2")}><RowActions row={row} busy={busy} onDetail={onDetail} onSync={onSync} /></td>
+                </tr>
+                {isExpanded && row.variants.length > 0 && (
+                  <tr className="bg-muted/70 border-b border-border last:border-0">
+                    <td colSpan={8} className="px-4 py-3">
+                      <div className="mb-2 text-xs font-bold text-muted-foreground uppercase tracking-wide">
+                        Varian — {row.accountLabel}
+                      </div>
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="text-left text-[10px] text-muted-foreground uppercase tracking-wide border-b border-border">
+                            <th className="py-2 pr-4">SKU Channel</th>
+                            <th className="py-2 pr-4 text-right">Stok Platform</th>
+                            <th className="py-2 pr-4">Status Mapping</th>
+                            <th className="py-2 pr-4">Stok Pusat</th>
+                            <th className="py-2">Sinkron Terakhir</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {row.variants.map((v) => (
+                            <tr key={v.sku} className="border-b border-border last:border-0">
+                              <td className="py-2 pr-4 text-foreground font-semibold font-mono">{v.sku}</td>
+                              <td className="py-2 pr-4 text-right text-foreground">{v.stock !== null && v.stock !== undefined ? fmtNumber(v.stock) : "-"}</td>
+                              <td className="py-2 pr-4"><StatusBadge status={v.mappingStatus === "connected" ? "connected" : v.mappingStatus === "failed" ? "failed" : "unlinked"} label={mappingLabels[v.mappingStatus]} /></td>
+                              <td className="py-2 pr-4 text-right text-foreground">{fmtNumber(v.stock)}</td>
+                              <td className="py-2 text-xs text-muted-foreground">{fmtDate(v.lastSyncedAt)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                )}
+              </>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -140,7 +183,7 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
           <RowActions row={row} busy={busy} onDetail={onDetail} onSync={onSync} />
         </div>
         <div className="flex flex-wrap items-start justify-between gap-3"><Mapping row={row} /><div className="text-right"><p className="text-xs text-muted-foreground">Stok</p><Stock row={row} threshold={threshold} /></div></div>
-        <div className="mt-3 border-t border-border pt-3 text-xs"><StoreName row={row} /><p className="mt-2 break-all text-muted-foreground">SKU penjual: {sellerSkuLabel(row) ?? "Belum tersedia"}{row.variantCount > 1 ? ` (${fmtNumber(row.variantCount)} varian)` : ""}</p><p className="mt-1 text-muted-foreground">Sinkron terakhir: {fmtDate(row.lastSyncedAt)}</p></div>
+        <div className="mt-3 border-t border-border pt-3 text-xs"><StoreName row={row} /><p className="mt-2 break-all text-muted-foreground">SKU: {row.variantCount > 1 ? `${fmtNumber(row.variantCount)} SKU` : row.channelSku ?? "-"}</p><p className="mt-1 text-muted-foreground">Sinkron terakhir: {fmtDate(row.lastSyncedAt)}</p></div>
       </article>)}
     </div>
   </>;
@@ -155,13 +198,11 @@ export function ShopeeProductDetail({ row, onClose, threshold, returnFocus }: { 
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3">
         <dt className="text-muted-foreground">Toko</dt><dd><StoreName row={row} /></dd>
         <dt className="text-muted-foreground">ID produk</dt><dd className="break-all font-mono">{row.platformProductId ?? "Belum tersedia"}</dd>
-        <dt className="text-muted-foreground">SKU penjual</dt><dd className="break-all font-mono">{sellerSkuLabel(row) ?? "Belum tersedia"}</dd>
-        <dt className="text-muted-foreground">SKU channel</dt><dd className="break-all font-mono text-xs">{row.channelSku ?? `${fmtNumber(row.variantCount)} SKU per varian`}</dd>
+        <dt className="text-muted-foreground">SKU</dt><dd className="break-all">{row.channelSku ?? `${fmtNumber(row.variantCount)} SKU per varian`}</dd>
         <dt className="text-muted-foreground">Jumlah varian</dt><dd>{fmtNumber(row.variantCount)}</dd>
         <dt className="text-muted-foreground">Sinkron terakhir</dt><dd>{fmtDate(row.lastSyncedAt)}</dd>
-        <dt className="text-muted-foreground">Sumber stok</dt><dd className="text-xs text-foreground">Stok ditampilkan adalah stok yang tampil di toko Shopee (marketplace), bukan stok gudang pusat. Ubah stok pusat di Stok Gudang (Pusat).</dd>
       </dl>
-      {row.variantCount > 1 && <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">Stok yang ditampilkan adalah total seluruh varian di toko Shopee. Untuk lihat stok tiap varian, buka detail varian atau gunakan Stok Gudang (Pusat) untuk rincian per SKU.</p>}
+      {row.variantCount > 1 && <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">Stok yang ditampilkan adalah total seluruh varian, bukan stok tiap varian.</p>}
       {mappingStatus(row) === "failed" && <Feedback variant="error" title="Gagal sinkron" description="Pembaruan stok ke marketplace belum terselesaikan; periksa kegagalannya di Stok Mismatch." />}
       <div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link href={mappingHref(row)}>Atur mapping</Link></Button>{mappingStatus(row) === "failed" && <Button variant="outline" asChild><Link href="/inventory/mismatch">Periksa kegagalan</Link></Button>}</div>
     </div>}

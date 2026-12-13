@@ -11,18 +11,19 @@ export type ShopeeListingRow = {
   platformTitle: string | null;
   status: string | null;
   channelSku: string | null;
-  sellerSkus?: string[];
   variantCount: number;
   stockTotal: number;
   imageUrl: string | null;
   lastSyncedAt: string | null;
   mappingStatus?: MappingStatus;
+  variants: Array<{
+    sku: string;
+    stock: number;
+    status: string | null;
+    mappingStatus: "connected" | "unlinked" | "failed";
+    lastSyncedAt: string | null;
+  }>;
 };
-
-export function sellerSkuLabel(row: ShopeeListingRow): string | null {
-  const skus = row.sellerSkus ?? [];
-  return skus.length > 0 ? skus.join(", ") : null;
-}
 
 export function productTitle(row: ShopeeListingRow) {
   return (row.platformTitle ?? row.channelSku ?? "Tanpa nama produk").replace(/(?:\s*\(\s*\))+\s*$/, "").trim() || "Tanpa nama produk";
@@ -37,7 +38,7 @@ export function mappingStatus(row: ShopeeListingRow): MappingStatus {
 }
 
 export const mappingLabels: Record<MappingStatus, string> = {
-  connected: "Terhubung", unlinked: "Belum terhubung ke katalog pusat", failed: "Gagal sinkron",
+  connected: "Terhubung", unlinked: "Belum terhubung", failed: "Gagal sinkron",
 };
 
 export function fmtNumber(value: number) {

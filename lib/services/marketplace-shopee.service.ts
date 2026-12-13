@@ -10,8 +10,6 @@ import {
 import { stockPushDisabledReason } from "@/lib/services/stock-push.policy";
 import { getCachedInventorySettings } from "@/lib/services/inventory-settings.service";
 import { safeStockPushMessage } from "@/lib/services/stock-push-error";
-import { shopeeRawWithModels } from "@/lib/services/shopee-raw";
-import { variantAttributesFromRaw } from "@/lib/services/variant-attributes";
 import {
   ShopeeApiError,
   getItemBaseInfo,
@@ -48,18 +46,14 @@ function credsOf(account: NonNullable<Awaited<ReturnType<typeof loadShopeeAccoun
 /** Dipakai juga oleh marketplace-shopee-import.service (pull listing → master). */
 export async function withRefreshedToken<T>(
   account: NonNullable<Awaited<ReturnType<typeof loadShopeeAccount>>>,
-  fn: (accessToken: string, shopId: string, creds: ShopeeCreds) => Promise<T>,
-  signal?: AbortSignal,
+  fn: (accessToken: string, shopId: string, creds: ShopeeCreds) => Promise<T>
 ): Promise<T> {
   const fresh = await loadShopeeAccount(account.id);
   if (!fresh || fresh.platform !== "SHOPEE") {
     throw new Error(`Akun Shopee "${account.label}" tidak ditemukan.`);
   }
-  if (fresh.businessId !== account.businessId || fresh.externalShopId !== account.externalShopId) {
-    throw new Error("Identitas atau bisnis akun Shopee berubah. Pilih ulang akun sebelum melanjutkan.");
-  }
   assertAccountActive(fresh);
-  const creds = { ...credsOf(fresh), signal };
+  const creds = credsOf(fresh);
   const shopId = fresh.externalShopId;
   if (!fresh.accessToken || !shopId) {
     throw new Error(
@@ -109,7 +103,7 @@ export async function pushStockToShopee(params: PushParams): Promise<SyncPushIte
     await logStockPush(account.id, params.channelSku, params.newStock, "skipped", error, error);
     return done(false, true, error);
   }
-  const disabled = stockPushDisabledReason(account, await getCachedInventorySettings(account.businessId));
+  const { reason: disabled } = stockPushDisabledReason(account, await getCachedInventorySettings(account.businessId));
   if (disabled) {
     await logStockPush(account.id, params.channelSku, params.newStock, "skipped_disabled", disabled);
     return { ...done(true, true, disabled), outcome: "disabled" };
@@ -184,7 +178,7 @@ export async function pushPriceToShopee(params: {
 function catalogImage(raw: string | null): string | null {
   try {
     const data = raw ? JSON.parse(raw) : null;
-    const image = data?.catalog_image_url ?? itemBaseImage(data ?? {});
+    const image = data?.catalog_image_url;
     return typeof image === "string" && /^https?:\/\//.test(image) ? image : null;
   } catch { return null; }
 }
@@ -209,13 +203,18 @@ export type ShopeeListingRow = {
   platformTitle: string | null;
   status: string | null;
   channelSku: string | null;
-  /** SKU penjual (model_sku) seluruh varian listing; kosong bila Shopee tidak mengirimnya. */
-  sellerSkus: string[];
   variantCount: number;
   stockTotal: number;
   imageUrl: string | null;
   lastSyncedAt: Date | null;
   mappingStatus: "connected" | "unlinked" | "failed";
+  variants: Array<{
+    sku: string;
+    stock: number;
+    status: string | null;
+    mappingStatus: "connected" | "unlinked" | "failed";
+    lastSyncedAt: string | null;
+  }>;
 };
 
 export async function listShopeeProducts(opts: {
@@ -274,7 +273,13 @@ export async function listShopeeProducts(opts: {
     platformTitle: string | null;
     status: string | null;
     channelSkus: string[];
-    sellerSkus: string[];
+    variants: Array<{
+      channelSku: string;
+      stock: number;
+      variantId: string | null;
+      lastSyncedAt: Date | null;
+      failed: boolean;
+    }>;
     stockTotal: number;
     imageUrl: string | null;
     lastSyncedAt: Date | null;
@@ -284,6 +289,7 @@ export async function listShopeeProducts(opts: {
   for (const m of mappings) {
     const gk = `${m.account.id}|${m.platformProductId ?? m.channelSku}`;
     const stock = m.platformStock ?? m.variant?.stock ?? 0;
+    const isFailed = failed.has(JSON.stringify([m.accountId, m.channelSku, m.variantId]));
     const g = groups.get(gk);
     if (!g) {
       groups.set(gk, {
@@ -296,11 +302,17 @@ export async function listShopeeProducts(opts: {
         platformTitle: m.platformTitle,
         status: shopeeProductStatus(m.platformStatus, m.platformStatusRaw),
         channelSkus: [m.channelSku],
-        sellerSkus: m.sellerSku ? [m.sellerSku] : [],
+        variants: [{
+          channelSku: m.channelSku,
+          stock,
+          variantId: m.variantId,
+          lastSyncedAt: m.lastSyncedAt,
+          failed: isFailed,
+        }],
         stockTotal: stock,
-        imageUrl: m.imageUrl ?? catalogImage(m.platformStatusRaw) ?? m.variant?.masterProduct?.imageUrl ?? null,
+        imageUrl: catalogImage(m.platformStatusRaw) ?? m.variant?.masterProduct?.imageUrl ?? null,
         lastSyncedAt: m.lastSyncedAt,
-        failed: failed.has(JSON.stringify([m.accountId, m.channelSku, m.variantId])),
+        failed: isFailed,
       });
       continue;
     }
@@ -310,9 +322,9 @@ export async function listShopeeProducts(opts: {
     if (m.variantId == null) g.allMapped = false;
     else if (!g.variantId) g.variantId = m.variantId;
     if (!g.channelSkus.includes(m.channelSku)) g.channelSkus.push(m.channelSku);
-    if (m.sellerSku && !g.sellerSkus.includes(m.sellerSku)) g.sellerSkus.push(m.sellerSku);
+    g.variants.push({ channelSku: m.channelSku, stock, variantId: m.variantId, lastSyncedAt: m.lastSyncedAt, failed: isFailed });
     g.stockTotal += stock;
-    if (failed.has(JSON.stringify([m.accountId, m.channelSku, m.variantId]))) g.failed = true;
+    if (isFailed) g.failed = true;
     if (m.lastSyncedAt && (!g.lastSyncedAt || m.lastSyncedAt > g.lastSyncedAt)) {
       g.lastSyncedAt = m.lastSyncedAt;
     }
@@ -326,8 +338,7 @@ export async function listShopeeProducts(opts: {
   if (search) {
     const query = search.toLocaleLowerCase("id-ID");
     all = all.filter((group) => group.platformTitle?.toLocaleLowerCase("id-ID").includes(query)
-      || group.channelSkus.some((sku) => sku.toLocaleLowerCase("id-ID").includes(query))
-      || group.sellerSkus.some((sku) => sku.toLocaleLowerCase("id-ID").includes(query)));
+      || group.channelSkus.some((sku) => sku.toLocaleLowerCase("id-ID").includes(query)));
   }
   if (mapping && mapping !== "all") all = all.filter((group) => mappingState(group) === mapping);
 
@@ -349,7 +360,7 @@ export async function listShopeeProducts(opts: {
   // Sort — sebelumnya UI mengirim `sort` tapi backend selalu updatedAt desc.
   const cmpStr = (a: string, b: string) => a.localeCompare(b, "id", { sensitivity: "base" });
   const byTitle = (g: (typeof all)[number]) => g.platformTitle ?? g.channelSkus[0] ?? "";
-  const bySku = (g: (typeof all)[number]) => g.sellerSkus[0] ?? g.channelSkus[0] ?? "";
+  const bySku = (g: (typeof all)[number]) => g.channelSkus[0] ?? "";
   const byUpdated = (g: (typeof all)[number]) => g.lastSyncedAt?.getTime() ?? 0;
   switch (sort) {
     case "name_asc":
@@ -402,12 +413,18 @@ export async function listShopeeProducts(opts: {
       platformTitle: g.platformTitle,
       status: g.status,
       channelSku: g.channelSkus.length === 1 ? g.channelSkus[0] : null,
-      sellerSkus: g.sellerSkus,
       variantCount: g.channelSkus.length,
       stockTotal: g.stockTotal,
       imageUrl: g.imageUrl,
       lastSyncedAt: g.lastSyncedAt,
       mappingStatus: mappingState(g),
+      variants: g.variants.map((v) => ({
+        sku: v.channelSku,
+        stock: v.stock,
+        status: g.status,
+        mappingStatus: v.failed ? "failed" : (v.variantId ? "connected" : "unlinked"),
+        lastSyncedAt: v.lastSyncedAt?.toISOString() ?? null,
+      })),
     }));
   return { rows, total: all.length, page, pageSize, counts, lastSyncedAt, syncProductCount };
 }
@@ -436,44 +453,7 @@ export async function backfillMasterImages(imageByVariant: Map<string, string>):
 export type ShopeeSyncSelection = {
   accountIds?: string[];
   products?: Array<{ accountId: string; productId: string }>;
-  signal?: AbortSignal;
 };
-
-export type ShopeeSyncCursor = { accountId: string; afterProductId: string | null };
-
-export async function syncShopeeListingsBatch(businessId: string, selection: ShopeeSyncSelection, cursor?: ShopeeSyncCursor) {
-  const accounts = await prisma.platformAccount.findMany({
-    where: { businessId, platform: "SHOPEE", ...(selection.products
-      ? { id: { in: selection.products.map((product) => product.accountId) } }
-      : selection.accountIds ? { id: { in: selection.accountIds } } : {}) },
-    select: { id: true, label: true }, orderBy: { id: "asc" },
-  });
-  const mappings = await prisma.productMapping.findMany({ where: { accountId: { in: accounts.map((account) => account.id) } },
-    select: { accountId: true, platformProductId: true, channelSku: true } });
-  const targets = accounts.map((account) => ({ ...account, products: [...new Set(mappings
-    .filter((mapping) => mapping.accountId === account.id)
-    .map((mapping) => mapping.platformProductId ?? mapping.channelSku.split(":")[0])
-    .filter((id) => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)))
-    .filter((id) => !selection.products || selection.products.some((product) => product.accountId === account.id && product.productId === id)))].sort((a, b) => Number(a) - Number(b)) }));
-  const totalProducts = targets.reduce((sum, account) => sum + account.products.length, 0);
-  const index = cursor ? targets.findIndex((account) => account.id === cursor.accountId) : 0;
-  if (cursor && (index < 0 || (cursor.afterProductId && !targets[index].products.includes(cursor.afterProductId)))) {
-    return { ok: false as const, error: "Daftar produk atau toko berubah. Mulai ulang pembaruan data." };
-  }
-  const account = targets[index];
-  if (!account) return { ok: true as const, accounts: [], totalProducts, processed: 0, nextCursor: null };
-  const nextAccount = targets[index + 1];
-  const offset = cursor?.afterProductId ? account.products.indexOf(cursor.afterProductId) + 1 : 0;
-  const productId = account.products[offset];
-  const nextCursor: ShopeeSyncCursor | null = offset + 1 < account.products.length
-    ? { accountId: account.id, afterProductId: productId }
-    : nextAccount ? { accountId: nextAccount.id, afterProductId: null } : null;
-  if (!productId) return { ok: true as const, accounts: [{ accountId: account.id, label: account.label, items: 0, models: 0, matched: 0 }],
-    totalProducts, processed: 0, nextCursor };
-  const signal = AbortSignal.timeout(40_000);
-  const results = await syncShopeeListings(businessId, account.id, { products: [{ accountId: account.id, productId }], signal });
-  return { ok: true as const, accounts: results, totalProducts, processed: results.some((result) => result.error) ? 0 : 1, nextCursor };
-}
 
 export async function syncShopeeListings(businessId: string, accountId?: string, selection?: ShopeeSyncSelection): Promise<
   Array<{ accountId: string; label: string; items: number; models: number; matched: number; error?: string }>
@@ -512,11 +492,11 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
           ? { items: productIds.slice(offset, offset + 50).map((item_id) => ({ item_id })),
               hasNextPage: offset + 50 < productIds.length, nextOffset: offset + 50 }
           : await withRefreshedToken(account, (token, shopId, creds) =>
-              getItemList(token, shopId, { offset, pageSize: 50 }, creds), selection?.signal);
+              getItemList(token, shopId, { offset, pageSize: 50 }, creds));
         if (items.length === 0) break;
         itemCount += items.length;
         const infos = await withRefreshedToken(account, (token, shopId, creds) =>
-          getItemBaseInfo(token, shopId, items.map((i) => i.item_id), creds), selection?.signal
+          getItemBaseInfo(token, shopId, items.map((i) => i.item_id), creds)
         );
         for (const info of infos) {
           const itemId = Number(info.item_id);
@@ -525,12 +505,9 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
           const status = (info.item_status as string | undefined) ?? null;
           const itemSku = info.item_sku as string | undefined;
           const { models } = await withRefreshedToken(account, (token, shopId, creds) =>
-            getModelList(token, shopId, itemId, creds), selection?.signal
+            getModelList(token, shopId, itemId, creds)
           );
           modelCount += models.length;
-          // Simpan daftar model supaya atribut varian (warna/ukuran) bisa
-          // dibaca dari payload yang tersimpan.
-          const rawWithModels = shopeeRawWithModels(info, models);
           const image = itemBaseImage(info);
           if (image) {
             const imageCandidates =
@@ -549,7 +526,6 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
             extraStatus: string | null,
             stock?: number | null
           ) => {
-            selection?.signal?.throwIfAborted();
             for (const c of candidates) {
               if (!c) continue;
               const id = byChannelSku.get(c) ?? byChannelSku.get(`${itemId}:${c}`);
@@ -560,9 +536,7 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
                   platformProductId: String(itemId),
                   platformTitle: extraTitle,
                   platformStatus: extraStatus,
-                  platformStatusRaw: rawWithModels,
-                  variantAttributes: variantAttributesFromRaw("SHOPEE", rawWithModels, c),
-                  ...(image ? { imageUrl: image } : {}),
+                  platformStatusRaw: JSON.stringify(info).slice(0, 8000),
                   // Refresh snapshot stok Shopee (tampilan "Stok" di halaman
                   // Produk) — parser stock_info_v2; null = tak diketahui →
                   // biarkan, JANGAN menulis 0.
@@ -583,7 +557,7 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
                 [`${itemId}:${m.model_id}`, m.model_sku],
                 title ? `${title} (${m.model_sku ?? m.model_id})` : (m.model_sku ?? null),
                 m.model_status ?? status,
-                readStockInfo(m) ?? readStockInfo(info)
+                readStockInfo(m)
               );
             }
           }
@@ -600,9 +574,7 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
         items: 0,
         models: 0,
         matched: 0,
-        error: selection?.signal?.aborted
-          ? "Shopee belum merespons dalam 40 detik. Pembaruan dihentikan; coba lanjutkan lagi."
-          : safeStockPushMessage(e, [account.accessToken, account.refreshToken, account.appCredential?.clientSecret]),
+        error: e instanceof Error ? e.message : String(e),
       });
     }
   }
