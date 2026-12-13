@@ -146,6 +146,7 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="text-left text-[10px] text-muted-foreground uppercase tracking-wide border-b border-border">
+                            <th className="py-2 pr-4">Kode Variasi</th>
                             <th className="py-2 pr-4">SKU Channel</th>
                             <th className="py-2 pr-4 text-right">Stok Platform</th>
                             <th className="py-2 pr-4">Status Mapping</th>
@@ -154,15 +155,19 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
                           </tr>
                         </thead>
                         <tbody>
-                          {row.variants.map((v) => (
-                            <tr key={v.sku} className="border-b border-border last:border-0">
-                              <td className="py-2 pr-4 text-foreground font-semibold font-mono">{v.sku}</td>
-                              <td className="py-2 pr-4 text-right text-foreground">{v.stock !== null && v.stock !== undefined ? fmtNumber(v.stock) : "-"}</td>
-                              <td className="py-2 pr-4"><StatusBadge status={v.mappingStatus === "connected" ? "connected" : v.mappingStatus === "failed" ? "failed" : "unlinked"} label={mappingLabels[v.mappingStatus]} /></td>
-                              <td className="py-2 pr-4 text-right text-foreground">{fmtNumber(v.stock)}</td>
-                              <td className="py-2 text-xs text-muted-foreground">{fmtDate(v.lastSyncedAt)}</td>
-                            </tr>
-                          ))}
+                          {row.variants.map((v) => {
+                            const variasiKode = v.sku?.includes(":") ? v.sku.split(":").pop() ?? v.sku : v.sku;
+                            return (
+                              <tr key={v.sku} className="border-b border-border last:border-0">
+                                <td className="py-2 pr-4 text-foreground font-semibold font-mono">{variasiKode ?? "-"}</td>
+                                <td className="py-2 pr-4 text-foreground font-mono text-xs">{v.sku}</td>
+                                <td className="py-2 pr-4 text-right text-foreground">{v.stock !== null && v.stock !== undefined ? fmtNumber(v.stock) : "-"}</td>
+                                <td className="py-2 pr-4"><StatusBadge status={v.mappingStatus === "connected" ? "connected" : v.mappingStatus === "failed" ? "failed" : "unlinked"} label={mappingLabels[v.mappingStatus]} /></td>
+                                <td className="py-2 pr-4 text-right text-foreground">{fmtNumber(v.stock)}</td>
+                                <td className="py-2 text-xs text-muted-foreground">{fmtDate(v.lastSyncedAt)}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </td>
