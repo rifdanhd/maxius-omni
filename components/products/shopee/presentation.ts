@@ -18,6 +18,7 @@ export type ShopeeListingRow = {
   mappingStatus?: MappingStatus;
   variants: Array<{
     sku: string;
+    sellerSku?: string | null;
     stock: number;
     status: string | null;
     mappingStatus: "connected" | "unlinked" | "failed";

@@ -156,7 +156,7 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
                         </thead>
                         <tbody>
                           {row.variants.map((v) => {
-                            const variasiKode = v.sku?.includes(":") ? v.sku.split(":").pop() ?? v.sku : v.sku;
+                            const variasiKode = v.sellerSku?.trim() || (v.sku?.includes(":") ? v.sku.split(":").pop() ?? v.sku : v.sku);
                             return (
                               <tr key={v.sku} className="border-b border-border last:border-0">
                                 <td className="py-2 pr-4 text-foreground font-semibold font-mono">{variasiKode ?? "-"}</td>
