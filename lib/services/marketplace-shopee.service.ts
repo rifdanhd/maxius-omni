@@ -580,3 +580,30 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
   }
   return results;
 }
+
+export async function syncShopeeListingsBatch(
+  businessId: string,
+  selection: ShopeeSyncSelection,
+  cursor?: { accountId: string; afterProductId: string | null } | null
+): Promise<{
+  ok: boolean;
+  accounts: Array<{ accountId: string; label: string; items: number; models: number; matched: number; error?: string }>;
+  cursor?: { accountId: string; afterProductId: string | null };
+  hasMore?: boolean;
+}> {
+  const accountIds = [...new Set(selection.accountIds ?? selection.products?.map((product) => product.accountId) ?? [])];
+  if (!accountIds.length) return { ok: true, accounts: [] };
+
+  const accounts = await prisma.platformAccount.findMany({
+    where: { platform: "SHOPEE", businessId, id: { in: accountIds } },
+    include: { appCredential: true },
+  });
+
+  const results: Array<{ accountId: string; label: string; items: number; models: number; matched: number; error?: string }> = [];
+  for (const account of accounts) {
+    const sub = await syncShopeeListings(businessId, account.id, selection);
+    results.push(...sub);
+  }
+
+  return { ok: results.every((a) => !a.error), accounts: results };
+}
