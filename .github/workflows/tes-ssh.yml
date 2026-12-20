@@ -1,0 +1,38 @@
+name: Tes SSH Maxius
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verifikasi identitas VPS dan akun SSH
+        shell: bash
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+          PORT: ${{ secrets.VPS_PORT }}
+          LOGIN: ${{ secrets.VPS_USER }}
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for var in HOST PORT LOGIN KEY KNOWN; do
+            [[ -n "${!var}" ]] || { echo "::error::Secret kosong untuk $var"; exit 1; }
+          done
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$KEY" | tr -d '\r' > "$dir/key"
+          printf '%s\n' "$KNOWN" | tr -d '\r' > "$dir/hosts"
+          unset KEY KNOWN
+          ssh-keygen -y -P '' -f "$dir/key" >/dev/null
+          result=$(ssh -T -F /dev/null -o BatchMode=yes -o ConnectTimeout=15 \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/hosts" -o GlobalKnownHostsFile=/dev/null \
+            -i "$dir/key" -p "$PORT" -l "$LOGIN" -- "$HOST" /usr/bin/id -un)
+          [[ "$result" == "$LOGIN" ]] || { echo "::error::Akun SSH tidak cocok"; exit 1; }
+          echo "Tes SSH berhasil"
