@@ -8,7 +8,7 @@ COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN SYNC_RETRY_DISABLED=true AUTO_SYNC_DISABLED=true AUTO_ORDERS_DISABLED=true ORDER_RUN_SWEEP_DISABLED=true npm run build
+RUN JWT_SECRET="$(openssl rand -base64 48)" SYNC_RETRY_DISABLED=true AUTO_SYNC_DISABLED=true AUTO_ORDERS_DISABLED=true ORDER_RUN_SWEEP_DISABLED=true npm run build
 
 FROM base AS runtime
 ENV NODE_ENV=production \
