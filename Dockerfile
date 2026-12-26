@@ -11,6 +11,7 @@ COPY . .
 RUN JWT_SECRET="$(openssl rand -base64 48)" PII_ENC_KEY="$(openssl rand -hex 32)" SYNC_RETRY_DISABLED=true AUTO_SYNC_DISABLED=true AUTO_ORDERS_DISABLED=true ORDER_RUN_SWEEP_DISABLED=true npm run build
 
 FROM base AS runtime
+LABEL org.opencontainers.image.source="https://github.com/rifdanhd/maxius-omni"
 ENV NODE_ENV=production \
     PORT=3000 \
     SYNC_RETRY_DISABLED=true \
