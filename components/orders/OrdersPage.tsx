@@ -352,7 +352,7 @@ function buildQueryParams(input: {
 }
 
 const SEARCH_TYPES = [
-  { id: "keyword", label: "Keyword Pesanan", placeholder: "Cari nomor pesanan, produk, pembeli, resi" },
+  { id: "keyword", label: "Cari pesanan", placeholder: "Cari nomor pesanan, produk, pembeli, resi" },
   { id: "orderNo", label: "No. Pesanan", placeholder: "Cari nomor pesanan" },
   { id: "sku", label: "SKU", placeholder: "Cari SKU produk" },
   { id: "product", label: "Produk Master", placeholder: "Cari nama produk" },
@@ -367,6 +367,7 @@ const CHIP_CLASS =
 export default function OrdersPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("all");
+  const [showFilters, setShowFilters] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState("all");
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
@@ -1008,9 +1009,9 @@ export default function OrdersPage() {
 
       <OrderHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} busy={busy} onSubmit={handleSync} />
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {automaticSync ? automaticSync.enabled ? `Pesanan diperbarui otomatis setiap ${Math.round(automaticSync.intervalMs / 60000)} menit.` : "Sinkronisasi pesanan otomatis sedang dinonaktifkan." : "Memeriksa sinkronisasi otomatis…"}
+        {automaticSync ? automaticSync.enabled ? `Pesanan diperbarui otomatis setiap ${Math.round(automaticSync.intervalMs / 60000)} menit.` : "Jadwal otomatis nonaktif." : "Memeriksa sinkronisasi otomatis…"}
         {lastOrderSync && ` Terakhir selesai: ${new Date(lastOrderSync).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}.`}
-        {bgActive && " Pembaruan sedang berjalan di latar belakang."}
+        {bgActive && <span role="status" className="block font-semibold text-primary">Proses saat ini sedang memperbarui pesanan.</span>}
       </p>
 
       {bgActive && bgProgress && (
@@ -1081,7 +1082,12 @@ export default function OrdersPage() {
 
       <DataCard className="min-w-0 shrink-0" contentClassName="min-w-0 p-0">
         {/* Tab status — garis bawah, jumlah di samping label (gaya Shopee) */}
-        <div className="flex items-center overflow-x-auto border-b border-border bg-card px-2 sm:px-4" role="tablist">
+        <label className="flex items-center gap-3 border-b p-3 text-sm md:hidden">Status
+          <select className="min-w-0 flex-1 rounded-md border bg-background p-2" value={activeTab} onChange={(e) => handleTab(e.target.value)}>
+            {TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}{tab.id === "ready" ? " (" + (counts.AWAITING_SHIPMENT ?? 0) + ")" : ""}</option>)}
+          </select>
+        </label>
+        <div className="hidden md:flex items-center overflow-x-auto border-b border-border bg-card px-2 sm:px-4" role="tablist">
           {TABS.map((tab) => {
             const count = tab.statuses === null
               ? Object.values(counts).reduce((a, b) => a + b, 0)
@@ -1151,6 +1157,10 @@ export default function OrdersPage() {
               </div>
             </div>
 
+            <button type="button" className="rounded-md border px-3 py-2 text-sm md:hidden" aria-expanded={showFilters} aria-controls="order-filters" onClick={() => setShowFilters((open) => !open)}>
+              {showFilters ? "Tutup filter" : "Filter lanjutan"}
+            </button>
+            <div id="order-filters" className={showFilters ? "flex w-full flex-wrap gap-2 md:contents" : "hidden md:contents"}>
             <select
               aria-label="Filter marketplace pesanan"
               value={platformFilter}
@@ -1198,6 +1208,7 @@ export default function OrdersPage() {
                 <Filter size={14} /> Reset filter
               </Button>
             )}
+          </div>
           </div>
 
           {(q || platformFilter !== "all" || accountFilter !== "all" || categoryFilter !== "all" || from || to) && (

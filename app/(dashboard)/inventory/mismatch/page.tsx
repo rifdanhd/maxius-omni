@@ -47,9 +47,9 @@ type MismatchRow = {
 type FilterId = "mismatch" | "FAILED" | "PENDING" | "SUCCESS" | "all";
 
 const FILTERS: Array<{ id: FilterId; label: string }> = [
-  { id: "mismatch", label: "Perlu Tindakan (Mismatch)" },
+  { id: "mismatch", label: "Perlu Tindakan" },
   { id: "FAILED", label: "Gagal" },
-  { id: "PENDING", label: "Menunggu (Pending)" },
+  { id: "PENDING", label: "Menunggu" },
   { id: "SUCCESS", label: "Berhasil" },
   { id: "all", label: "Semua" },
 ];
@@ -235,8 +235,8 @@ export default function SyncMismatchPage() {
 
       {/* Kartu Ringkasan Status */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="flex items-center gap-3.5 rounded-xl border border-rose-500/20 bg-rose-500/5 p-4 shadow-xs">
-          <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-600 dark:text-rose-400">
+        <div className={!loading && stats.mismatch > 0 ? "flex items-center gap-3.5 rounded-xl border border-rose-500/20 bg-rose-500/5 p-4 shadow-xs" : "flex items-center gap-3.5 rounded-xl border bg-card p-4 shadow-xs"}>
+          <div className={!loading && stats.mismatch > 0 ? "rounded-xl bg-rose-500/15 p-2.5 text-rose-600 dark:text-rose-400" : "rounded-xl bg-muted p-2.5 text-muted-foreground"}>
             <AlertCircle className="h-5 w-5" />
           </div>
           <div>
@@ -247,8 +247,8 @@ export default function SyncMismatchPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3.5 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 shadow-xs">
-          <div className="rounded-xl bg-amber-500/15 p-2.5 text-amber-600 dark:text-amber-400">
+        <div className={!loading && stats.pending > 0 ? "flex items-center gap-3.5 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 shadow-xs" : "flex items-center gap-3.5 rounded-xl border bg-card p-4 shadow-xs"}>
+          <div className={!loading && stats.pending > 0 ? "rounded-xl bg-amber-500/15 p-2.5 text-amber-600 dark:text-amber-400" : "rounded-xl bg-muted p-2.5 text-muted-foreground"}>
             <Clock className="h-5 w-5" />
           </div>
           <div>

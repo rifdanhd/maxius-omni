@@ -105,10 +105,10 @@ function MappingReview({ group, stores, variants, onSaved }: {
                     ? <img src={row.imageUrl} alt="" loading="lazy" className="mb-2 size-16 rounded-lg bg-muted object-cover" />
                     : <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground"><ImageIcon className="size-5 shrink-0" />Foto toko belum tersedia</div>}
                   <p className="break-words text-sm font-medium">{row.platformTitle || row.variant?.masterProduct.name || "Nama produk belum tersedia"}</p>
-                  <p className="mt-1 break-words text-xs text-muted-foreground">Kode barang toko (SKU): <strong className="text-foreground">{row.sellerSku || "Belum tersimpan"}</strong></p>
+                  <p className="mt-1 break-words text-xs text-muted-foreground">SKU penjual: <strong className="text-foreground">{row.sellerSku || "Belum tersimpan"}</strong></p>
                   {row.attributes && <p className="mt-1 break-words text-xs text-muted-foreground">Atribut: <strong className="text-foreground">{row.attributes}</strong></p>}
-                  <p className="mt-1 break-words text-xs text-muted-foreground">Barang gudang saat ini: {row.variant ? `${row.variant.masterProduct.name} / ${row.variant.name || row.variant.sku}` : "Belum terhubung"}</p>
-                  <details className="mt-2 text-xs text-muted-foreground"><summary>Detail marketplace</summary><p className="mt-1 break-all">ID SKU: {row.channelSku}</p><p>Status: {row.platformStatus || "Belum diketahui"}</p></details>
+                  <p className="mt-1 break-words text-xs text-muted-foreground">Barang gudang saat ini: {row.variant ? `${row.variant.masterProduct.name} / ${row.variant.sku}` : "Belum terhubung"}</p>
+                  <details className="mt-2 text-xs text-muted-foreground"><summary>Detail marketplace</summary><p className="mt-1 break-all">Kode marketplace: {row.channelSku}</p><p>Status: {row.platformStatus || "Belum diketahui"}</p></details>
                 </div>
               </div>
             </label>)}</div>}
@@ -154,12 +154,12 @@ export function StoreMappingPanel({ mappings, stores, variants, onSaved }: {
   const search = query.trim().toLowerCase();
   const visible = groups.filter((group) => (filter === "all" || (filter === "attention" ? needsAttention(group.status) : group.status === filter))
     && (!storeId || group.rows.some((row) => row.account?.id === storeId))
-    && (!search || [group.sellerSku, ...group.rows.flatMap((row) => [row.platformTitle, row.channelSku, row.account?.label, row.variant?.sku, row.variant?.masterProduct.name])].some((value) => value?.toLowerCase().includes(search))));
+    && (!search || [group.sellerSku, ...group.rows.flatMap((row) => [row.platformTitle, row.attributes, row.channelSku, row.account?.label, row.variant?.sku, row.variant?.masterProduct.name])].some((value) => value?.toLowerCase().includes(search))));
 
   return <section aria-label="Satukan produk antar toko" className="min-w-0 space-y-4">
     <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
       <h2 className="text-lg font-semibold">Barang mana yang perlu dihubungkan?</h2>
-      <p className="mt-1 max-w-3xl text-sm leading-relaxed text-muted-foreground">Mulai dari daftar Perlu diperiksa. Buka satu kelompok, bandingkan barang di tiap toko, lalu pilih barang gudang yang sesuai. Kode barang (SKU) dipakai untuk mengelompokkan; warna, ukuran, dan isi paket tetap perlu diperiksa.</p>
+      <p className="mt-1 max-w-3xl text-sm leading-relaxed text-muted-foreground">Cari SKU penjual, kode marketplace atau warna. Cocokkan warna, ukuran dan isi paket sebelum memilih SKU pusat. Jika SKU toko berbeda, buka Produk Toko dan pilih varian pusat yang sama.</p>
       <details className="mt-2 text-xs leading-relaxed text-muted-foreground"><summary className="cursor-pointer">Contoh dan cara pengelompokan</summary><p className="mt-2">Contoh: GRIP-RAKET di dua toko mengarah ke pusat berbeda. Periksa barang dan variannya, centang listing yang sama, lalu pilih pusat yang benar. Huruf besar/kecil dan spasi di ujung SKU diabaikan saat pengelompokan; data SKU asli tetap utuh.</p></details>
       <div className="mt-4 flex flex-wrap gap-2" aria-label="Filter kelompok SKU">
         {(["attention", "unlinked", "split", "missing", "linked", "single", "all"] as const).map((status) => <button type="button" key={status} aria-pressed={filter === status} onClick={() => { setFilter(status); setLimit(25); setExpanded(null); }} className={`rounded-lg border px-3 py-2 text-xs font-medium ${filter === status ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground"}`}>
@@ -167,7 +167,7 @@ export function StoreMappingPanel({ mappings, stores, variants, onSaved }: {
         </button>)}
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_220px]">
-        <label className="relative min-w-0"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><input className={`${field} pl-9`} aria-label="Cari SKU penjual antar toko" placeholder="Cari SKU penjual atau nama produk…" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(25); }} /></label>
+        <label className="relative min-w-0"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><input className={`${field} pl-9`} aria-label="Cari SKU penjual antar toko" placeholder="Cari SKU, kode toko, nama atau warna…" value={query} onChange={(event) => { setQuery(event.target.value); setLimit(25); }} /></label>
         <select className={field} aria-label="Kelompok yang ada di toko" value={storeId} onChange={(event) => { setStoreId(event.target.value); setLimit(25); }}><option value="">Semua toko</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">SKU kosong diperiksa per listing. Filter toko tetap menampilkan pasangan dari toko lain.</p>

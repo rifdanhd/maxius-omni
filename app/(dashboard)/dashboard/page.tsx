@@ -204,7 +204,7 @@ export default function DashboardPage() {
           </div>
           <div className="h-9 w-40 rounded-lg bg-muted" />
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-[132px] rounded-2xl border border-border bg-card" />
           ))}
@@ -314,7 +314,9 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <form className="space-y-3 rounded-2xl border border-border bg-card p-4" onSubmit={(event) => {
+      <details className="rounded-2xl border border-border bg-card p-4">
+        <summary className="cursor-pointer text-sm font-semibold">Filter penjualan · {accountLabel}</summary>
+      <form className="mt-3 space-y-3" onSubmit={(event) => {
         event.preventDefault();
         try {
           dashboardPeriod(draftFilters.start, draftFilters.end);
@@ -325,7 +327,7 @@ export default function DashboardPage() {
           setFilterError(error instanceof Error ? error.message : "Periode tidak valid.");
         }
       }}>
-        <p className="text-sm font-semibold">Filter performa penjualan</p>
+
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex min-w-0 flex-col gap-1 text-xs font-medium">Akun toko
             <select aria-label="Akun toko" className="h-10 max-w-full rounded-lg border border-input bg-background px-3 text-sm" value={draftFilters.accountId} onChange={(event) => setDraftFilters({ ...draftFilters, accountId: event.target.value })}>
@@ -352,12 +354,13 @@ export default function DashboardPage() {
           </label>
           <Button type="submit">Terapkan</Button>
         </div>
-        <p className="text-xs text-muted-foreground">Aktif: {accountLabel} · {periodLabel}. Maksimal 90 hari; dibandingkan dengan periode sebelumnya yang sama panjang.</p>
+        <p className="text-xs text-muted-foreground">Maksimal 90 hari. Perbandingan memakai periode sebelumnya dengan durasi sama.</p>
         {filterError && <p role="alert" className="text-sm text-destructive">{filterError}</p>}
       </form>
+      </details>
 
       {/* ───────── KPI utama (juga berfungsi sebagai tab chart) ───────── */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-2 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
           icon={Wallet}
           active={activeTab === "potensi"}
@@ -428,7 +431,7 @@ export default function DashboardPage() {
                   contentStyle={{ borderRadius: "12px", border: "1px solid var(--border)", background: "var(--popover)", color: "var(--popover-foreground)", boxShadow: "var(--chart-tooltip-shadow)" }}
                 />
                 <Legend iconType="plainline" verticalAlign="top" align="right" wrapperStyle={{ paddingBottom: "20px", fontSize: "12px" }} />
-                <Line type="monotone" name="Periode Sekarang" dataKey="current" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} activeDot={{ r: 6 }} connectNulls={false} />
+                <Line type="monotone" name="Periode Sekarang" dataKey="current" stroke="var(--primary)" strokeWidth={2.5} dot={false} activeDot={{ r: 6 }} connectNulls={false} />
                 <Line type="monotone" name="Periode Sebelumnya" dataKey="previous" stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="5 5" dot={false} connectNulls={false} />
               </LineChart>
             </ResponsiveContainer>
@@ -724,18 +727,18 @@ function KpiCard({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`group relative rounded-2xl border bg-card p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
+      className={`group relative rounded-2xl border min-w-0 bg-card p-3 sm:p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
         active ? "border-primary ring-1 ring-primary/30" : "border-border"
       }`}
     >
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium text-muted-foreground">{title}</span>
-        <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
+        <span className={`hidden sm:flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
           <Icon size={17} />
         </span>
       </div>
       <div className="mt-3 flex flex-wrap items-end gap-2">
-        <span className="break-all text-2xl font-bold tracking-tight text-foreground">{value}</span>
+        <span className="break-all text-base sm:text-2xl font-bold tracking-tight text-foreground">{value}</span>
         {trend && (
           <span
             className={`mb-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${

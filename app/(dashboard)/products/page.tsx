@@ -484,7 +484,7 @@ export default function MasterProductsPage() {
               <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">Data produk utama</span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-              Kelola nama produk, SKU, varian, dan hubungan toko dari satu katalog. Stok di sini adalah stok pusat yang sama dengan <a className="font-semibold underline" href="/inventory">Stok Gudang</a>; gunakan Stok Gudang untuk riwayat, stok masuk/keluar, cadangan, dan edit massal.
+              Kelola produk, SKU dan hubungan toko. Untuk mengatur jumlah stok, buka <a className="font-semibold underline" href="/inventory">Stok Varian</a>.
             </p>
           </div>
 
@@ -767,14 +767,15 @@ export default function MasterProductsPage() {
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-muted border-b border-border text-foreground font-semibold">
+          <table className="max-md:block w-full text-sm text-left">
+            <thead className="max-md:block max-md:[&_th:not(:first-child)]:hidden bg-muted border-b border-border text-foreground font-semibold">
               <tr>
                 <th className="px-5 py-3 w-10">
                   <div className="flex">
                     <input
                       type="checkbox"
                       className="w-4 h-4 rounded border-border"
+                        aria-label="Pilih semua produk di halaman ini"
                       checked={allVisibleSelected}
                       onChange={toggleAll}
                     />
@@ -782,15 +783,15 @@ export default function MasterProductsPage() {
                 </th>
                 <th className="px-5 py-3">Informasi Produk</th>
                 <th className="px-5 py-3">Kode Produk Pusat (Master SKU)</th>
-                <th className="px-5 py-3">Rentang Harga (Range Harga)</th>
+                <th className="px-5 py-3">Rentang Harga</th>
                 <th className="px-5 py-3">Stok Pusat</th>
-                <th className="px-5 py-3">Mapping Marketplace</th>
+                <th className="px-5 py-3">Hubungan marketplace</th>
                 <th className="px-5 py-3">Toko Terhubung</th>
                 <th className="px-5 py-3">Waktu Dibuat / Diperbarui</th>
                 <th className="px-5 py-3">Atur</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block max-md:space-y-3 max-md:p-2">
               {loading ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-6">
@@ -850,9 +851,9 @@ export default function MasterProductsPage() {
                     <Fragment key={product.id}>
                       <tr
                         key={product.id}
-                        className="border-b border-border hover:bg-muted/50"
+                        className="max-md:grid max-md:grid-cols-4 max-md:rounded-xl max-md:border max-md:py-2 border-b max-md:grid max-md:grid-cols-4 max-md:rounded-xl max-md:border max-md:py-2 border-border hover:bg-muted/50"
                       >
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-4 max-md:px-3 max-md:py-1 px-5 py-4 align-top pt-5">
                           <input
                             type="checkbox"
                             className="w-4 h-4 rounded border-border"
@@ -868,7 +869,7 @@ export default function MasterProductsPage() {
                           />
                         </td>
 
-                        <td className="px-5 py-4">
+                        <td className="max-md:col-span-4 max-md:px-3 max-md:py-2 px-5 py-4">
                           <div className="flex gap-3">
                             {product.imageUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
@@ -880,7 +881,7 @@ export default function MasterProductsPage() {
                             ) : (
                               <div className="w-12 h-12 bg-muted rounded object-cover shrink-0"></div>
                             )}
-                            <div className="max-w-[220px]">
+                            <div className="min-w-0 break-words md:max-w-[220px]">
                               <div className="text-foreground font-bold leading-tight flex items-center gap-2 flex-wrap">
                                 {product.name}
                                 {product.status === "draft" && (
@@ -918,15 +919,17 @@ export default function MasterProductsPage() {
                           </div>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-foreground">
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5 text-foreground">
+                          <span className="block text-xs text-muted-foreground md:hidden">SKU pusat</span>
                           {mastersku(product)}
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-muted-foreground whitespace-nowrap">
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5 text-muted-foreground md:whitespace-nowrap max-md:break-all">
+                          <span className="block text-xs text-muted-foreground md:hidden">Harga</span>
                           {priceRange(product)}
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-4 max-md:px-3 max-md:py-2 px-5 py-4 align-top pt-5">
                           {!isBundle(product) && product.variants.length === 1 ? (
                             <div className="grid min-w-[12rem] gap-2">
                               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -953,14 +956,16 @@ export default function MasterProductsPage() {
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-foreground">
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5 text-foreground">
+                          <span className="block text-xs text-muted-foreground md:hidden">Terhubung</span>
                           <span className="inline-flex items-center gap-1 text-foreground font-semibold">
                             <Info size={13} />
                             {totalLinks(product)}
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5">
+                          <span className="block text-xs text-muted-foreground md:hidden">Toko</span>
                           <a
                             href="/products/mapping"
                             className="text-foreground font-semibold hover:underline"
@@ -969,9 +974,9 @@ export default function MasterProductsPage() {
                           </a>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-muted-foreground whitespace-nowrap">-</td>
+                        <td className="max-md:hidden px-5 py-4 align-top pt-5 text-muted-foreground whitespace-nowrap">-</td>
 
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-4 max-md:flex max-md:justify-end max-md:px-3 max-md:py-2 px-5 py-4 align-top pt-5">
                           <div
                             className="relative"
                             ref={(el) => { aturRefs.current.set(product.id, el); }}
@@ -1034,8 +1039,8 @@ export default function MasterProductsPage() {
 
                       {/* Expandable sub-table per varian */}
                       {isExpanded && (
-                        <tr key={`${product.id}-detail`} className="bg-muted/70 border-b border-border">
-                          <td colSpan={9} className="px-5 py-3">
+                        <tr key={`${product.id}-detail`} className="max-md:block bg-muted/70 border-b border-border">
+                          <td colSpan={9} className="max-md:block max-md:overflow-x-auto max-md:px-1 px-5 py-3">
                             <div className="rounded-xl border border-border bg-card overflow-hidden">
                               {/* Sub-header */}
                               <div className="px-4 py-2.5 bg-muted/80 border-b border-border flex items-center justify-between flex-wrap gap-3">

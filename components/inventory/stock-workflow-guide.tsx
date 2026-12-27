@@ -12,10 +12,8 @@ export function StockWorkflowGuide({ current }: { current: typeof steps[number][
   const step = steps.find((item) => item.id === current)!;
 
   return (
-    <section aria-label="Panduan stok antar toko" className="rounded-xl border border-primary/20 bg-primary/[0.03] p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Mulai dari barang yang sama, lalu pastikan stoknya</h2>
-      </div>
+    <details aria-label="Panduan stok antar toko" className="rounded-xl border border-primary/20 bg-primary/[0.03] p-4 sm:p-5">
+      <summary className="cursor-pointer text-sm font-semibold">Panduan stok · {step.title}</summary>
       <nav aria-label="Langkah pengaturan stok" className="mt-4">
         <ol className="grid grid-cols-2 gap-2 xl:grid-cols-4">
           {steps.map((item, index) => (
@@ -30,6 +28,6 @@ export function StockWorkflowGuide({ current }: { current: typeof steps[number][
         </ol>
       </nav>
       <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-muted-foreground"><ArrowRight aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" /><span><strong className="font-medium text-foreground">Di halaman ini: </strong>{step.description}</span></p>
-    </section>
+    </details>
   );
 }

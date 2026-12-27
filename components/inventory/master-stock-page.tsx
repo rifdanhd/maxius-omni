@@ -275,6 +275,14 @@ export default function MasterStockPage() {
         </div>
       </header>
 
+      {data && data.counts.oversells > 0 && (
+        <button type="button" onClick={() => filter("tab", "oversells")}
+          aria-pressed={filters.tab === "oversells"}
+          className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-left text-sm text-destructive">
+          <strong>{data.counts.oversells} SKU berisiko oversell</strong>
+          <span className="underline">Periksa stok</span>
+        </button>
+      )}
       <StockWorkflowGuide current="verify" />
 
       {error && <ErrorFeedback error={error} action={<Button variant="outline" onClick={() => setRevision((value) => value + 1)}>Muat ulang</Button>} />}
