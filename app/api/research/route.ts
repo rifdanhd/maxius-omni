@@ -3,9 +3,9 @@ import { withAuth, type AuthenticatedRequest } from "@/lib/utils/api";
 import { assertResearchDatabase, RESEARCH_MODE, RESEARCH_ADMIN_ID, RESEARCH_BUSINESS_ID } from "@/lib/research/config";
 import { scenarios, type Evidence, type ScenarioId } from "@/lib/research/scenarios";
 import { runResearchScenario } from "@/lib/research/run";
-import { recordManualStockMovement, adjustStockManually } from "@/lib/services/central-stock.service";
+import { adjustStockManually } from "@/lib/services/central-stock.service";
 import { randomUUID } from "node:crypto";
-import { createDemoOrder, transitionDemoOrder, setDemoSafetyStock, type DemoOrderEvent } from "@/lib/research/order-lifecycle";
+import { createDemoOrder, transitionDemoOrder, setDemoSafetyStock, adjustDemoStock, type DemoOrderEvent } from "@/lib/research/order-lifecycle";
 import { drainStockOutbox } from "@/lib/services/stock-outbox.service";
 import { processDueSyncJobs } from "@/lib/services/sync-job.service";
 import { effectiveStock } from "@/lib/services/stock-level.policy";
@@ -24,7 +24,7 @@ export const GET = withAuth(async req => {
   const [variants, accounts, mappings, orders, ledger, jobs, logs] = await Promise.all([
     prisma.productVariant.findMany({ where: { masterProduct: { businessId, id: { startsWith: "research-product-" } } }, include: { masterProduct: { select: { name: true, threshold: true } } }, orderBy: { sku: "asc" } }),
     prisma.platformAccount.findMany({ where: { businessId }, select: { id: true, platform: true, label: true } }),
-    prisma.productMapping.findMany({ where: { account: { businessId }, OR: [{ variantId: null }, { variantId: { startsWith: "research-product-" } }] }, select: { id: true, variantId: true, accountId: true, sellerSku: true, channelSku: true, platformStock: true, variantAttributes: true, platformTitle: true } }),
+    prisma.productMapping.findMany({ where: { account: { businessId }, OR: [{ variantId: null }, { variantId: { startsWith: "research-product-" } }] }, select: { id: true, variantId: true, accountId: true, sellerSku: true, channelSku: true, platformStock: true, variantAttributes: true, platformTitle: true, updatedAt: true } }),
     prisma.order.findMany({ where: { account: { businessId } }, select: { id: true, orderNo: true, status: true, accountId: true, items: { select: { qty: true, channelSku: true, variantId: true, variant: { select: {sku: true} } } }, returnRequest:{select:{status:true,returnItem:{select:{id:true,qty:true,restockedAt:true,restockLedgerId:true}}}} }, orderBy: { createdAt: "desc" }, take: 150 }),
     prisma.stockLedger.findMany({ where: { variant: { masterProduct: { businessId } } }, orderBy: { createdAt: "desc" }, take: 200 }),
     prisma.syncJob.findMany({ where: { account: { businessId } }, orderBy: { updatedAt: "desc" }, take: 200 }),
@@ -88,14 +88,17 @@ export const POST = withAuth(async req => {
     return Response.json({ ok: true });
   }
   if (body.action === "adjust") {
-    const variant = await prisma.productVariant.findFirst({ where: { id: String(body.variantId), masterProduct: { businessId: req.businessId, id: { startsWith: "research-product-" } } } });
     const qty = Number(body.qty);
-    if (!variant || !Number.isSafeInteger(qty) || qty < 1 || qty > 10000 || !["IN", "OUT"].includes(body.direction)) return error("Input penyesuaian tidak valid.");
-    if (body.direction === "OUT" && variant.stock - variant.safetyStock < qty) return error("Stok tersedia tidak mencukupi.");
+    if (typeof body.variantId !== "string" || !Number.isSafeInteger(qty) || qty < 1 || qty > 10000 || !["IN","OUT"].includes(body.direction) || typeof body.expectedVersion !== "number" || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) return error("Input atau versi penyesuaian tidak valid.");
     if (typeof body.requestId !== "string" || !/^[0-9a-f-]{36}$/.test(body.requestId)) return error("Request ID tidak valid.");
-    if(typeof body.note!=="string"||!body.note.trim()||body.note.length>250) return error("Alasan penyesuaian wajib diisi (maksimum 250 karakter).");
-    const r = await recordManualStockMovement({ variantId: variant.id, direction: body.direction, qty, reasonLabel: "Penyesuaian demo", note:body.note, requestId: body.requestId, userId: req.user.id });
-    return Response.json(r, { status: r.ok ? 200 : 400 });
+    if (typeof body.note !== "string" || !body.note.trim() || body.note.length > 250) return error("Alasan penyesuaian wajib diisi (maksimum 250 karakter).");
+    try {
+      const result = await adjustDemoStock({variantId:body.variantId,qty,direction:body.direction,note:body.note,requestId:body.requestId,expectedVersion:body.expectedVersion,userId:req.user.id});
+      return Response.json(result,{status:result.ok?200:result.code==="VERSION_CONFLICT"||result.code==="REQUEST_MISMATCH"?409:400});
+    } catch (e) {
+      if (e instanceof Error && e.message === "Varian demo tidak ditemukan.") return error(e.message);
+      return Response.json({error:"Penyesuaian gagal diproses; periksa log lokal sebelum mencoba kembali."},{status:500});
+    }
   }
   if (body.action === "reset") {
     if (body.confirm !== true) return error("Konfirmasi reset diperlukan.");

@@ -144,3 +144,31 @@ export async function setDemoSafetyStock(variantId: string, value: number, userI
     return { before, after, duplicate: false };
   });
 }
+
+/** Manual adjustment from a reviewed snapshot. Never silently retries a stale form. */
+export async function adjustDemoStock(input: { variantId: string; qty: number; direction: "IN" | "OUT"; note: string; requestId: string; expectedVersion: number; userId: string }) {
+  assertResearchDatabase();
+  const { variantId, qty, direction, requestId, expectedVersion, userId } = input;
+  const note = input.note.trim();
+  if (!Number.isSafeInteger(qty) || qty < 1 || qty > 10000 || !["IN","OUT"].includes(direction) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || !note || note.length > 250 || !/^[0-9a-f-]{36}$/.test(requestId)) throw new Error("Input penyesuaian tidak valid.");
+  const delta = direction === "IN" ? qty : -qty;
+  const referenceId = "manual:" + requestId;
+  const reason = direction === "IN" ? STOCK_REASONS.STOCK_IN : STOCK_REASONS.STOCK_OUT;
+  const ledgerNote = "Penyesuaian demo — " + note;
+  return prisma.$transaction(async tx => {
+    // Serialize duplicate submissions across both movement directions.
+    const locked = await tx.$queryRaw<{id:string}[]>`SELECT v."id" FROM "ProductVariant" v JOIN "MasterProduct" p ON p."id"=v."masterProductId" WHERE v."id"=${variantId} AND p."businessId"=${RESEARCH_BUSINESS_ID} AND p."id" LIKE 'research-product-%' FOR UPDATE OF v`;
+    if (locked.length !== 1) throw new Error("Varian demo tidak ditemukan.");
+    const before = await snapshot(tx, variantId);
+    const prior = await tx.stockLedger.findFirst({where:{variantId,referenceId,reason:{in:[STOCK_REASONS.STOCK_IN,STOCK_REASONS.STOCK_OUT]}}});
+    if (prior) {
+      if (prior.changeQty !== delta || prior.note !== ledgerNote || prior.userId !== userId) return { ok:false as const, code:"REQUEST_MISMATCH", error:"Identitas permintaan telah digunakan dengan masukan berbeda." };
+      return { ok:true as const, duplicate:true, before, after:before, ledgerId:prior.id, referenceId, note, sku:before.sku };
+    }
+    if (before.version !== expectedVersion) return { ok:false as const, code:"VERSION_CONFLICT", error:"Konflik versi: saldo telah berubah. Periksa saldo terbaru, lalu konfirmasi kembali." };
+    if (delta < 0 && before.stock - before.safetyStock < qty) return { ok:false as const, code:"INSUFFICIENT_STOCK", error:"Stok tersedia tidak mencukupi." };
+    const movement = await move(tx,variantId,delta,reason,referenceId,null,userId,ledgerNote);
+    if (!movement.applied) return { ok:false as const, code:"INSUFFICIENT_STOCK", error:"Stok tersedia tidak mencukupi." };
+    return { ok:true as const, duplicate:false, before:movement.before, after:movement.after, ledgerId:movement.ledgerId, referenceId, note, sku:before.sku };
+  },{timeout:20000});
+}
