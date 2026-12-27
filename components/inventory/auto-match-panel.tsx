@@ -48,7 +48,7 @@ export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
   async function apply() {
     if (!preview) return;
     const decisions = visible.filter(row => selected[key(row)] && row.candidate)
-      .map(row => ({accountId:row.accountId,channelSku:row.channelSku,variantId:row.candidate!.id}));
+      .map(row => ({accountId:row.accountId,channelSku:row.channelSku,variantId:row.candidate!.id, expectedBucket:row.bucket}));
     if (!decisions.length || !window.confirm(`Hubungkan ${decisions.length} varian pada halaman ini? Periksa warna, ukuran dan isi paket. Pesanan berikutnya akan memakai stok pusat yang dipilih.`)) return;
     setSaving(true); setMessage(null);
     try {
@@ -92,6 +92,7 @@ export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
         <span>{filtered.length ? page*50+1 : 0}–{page*50+visible.length} dari {filtered.length}</span>
         <button disabled={(page+1)*50 >= filtered.length} className="underline disabled:opacity-40" onClick={() => {setPage(page+1); setSelected({});}}>Berikutnya</button>
       </div>
+      {bucket === "new" && <a className="block text-sm underline" href="/products">Buka Produk Master untuk membuat varian</a>}
       {!visible.length && <p className="text-sm">Tidak ada kandidat dalam kelompok ini. Periksa kelompok lain atau ubah pencarian.</p>}
       {visible.map(row => <label className="grid items-center gap-3 rounded-xl border p-3 text-sm sm:grid-cols-[auto_1fr_1fr]" key={key(row)}>
         <input type="checkbox" disabled={!row.candidate} checked={!!selected[key(row)]} onChange={e => setSelected({...selected,[key(row)]:e.target.checked})} />

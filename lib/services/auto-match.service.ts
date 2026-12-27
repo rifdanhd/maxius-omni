@@ -102,7 +102,7 @@ export async function previewAutoMatch(businessId: string, accountId?: string): 
   return { rows, counts };
 }
 
-export async function applyAutoMatch(businessId: string, decisions: Array<{ accountId: string; channelSku: string; variantId?: string; createMaster?: boolean; masterName?: string; sku?: string; imageUrl?: string | null }>) {
+export async function applyAutoMatch(businessId: string, decisions: Array<{ accountId: string; channelSku: string; variantId?: string; expectedBucket?: MatchBucket; createMaster?: boolean; masterName?: string; sku?: string; imageUrl?: string | null }>) {
   if (!decisions.length || decisions.length > 500) throw new Error("Pilih 1–500 hasil auto-match untuk diproses.");
   const ids = [...new Set(decisions.map((d) => d.accountId))];
   const accounts = await prisma.platformAccount.findMany({ where: { id: { in: ids }, businessId }, select: { id: true } });
@@ -113,7 +113,7 @@ export async function applyAutoMatch(businessId: string, decisions: Array<{ acco
   if (current.size !== preview.rows.length) throw new Error("Kode marketplace ganda. Periksa data toko.");
   for (const d of decisions) {
     const row = current.get(d.channelSku);
-    if (!row || d.createMaster || !d.variantId || row.candidate?.id !== d.variantId)
+    if (!row || (d.expectedBucket && row.bucket !== d.expectedBucket) || d.createMaster || !d.variantId || row.candidate?.id !== d.variantId)
       throw new Error("Kandidat berubah. Muat ulang pratinjau.");
   }
   return prisma.$transaction(async (tx) => {

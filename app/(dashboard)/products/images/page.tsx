@@ -99,14 +99,14 @@ function fileToDataUrl(file: File): Promise<string> {
 /* ------------------------------ Gallery Detail Modal ------------------------------ */
 
 function PreviewFile({ file }: { file: File }) {
-  const [url, setUrl] = useState("");
+  const image = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const objectUrl = URL.createObjectURL(file);
-    setUrl(objectUrl);
+    if (image.current) image.current.src = objectUrl;
     return () => URL.revokeObjectURL(objectUrl);
   }, [file]);
   // eslint-disable-next-line @next/next/no-img-element
-  return url ? <img src={url} alt="" className="size-12 rounded object-cover" /> : null;
+  return <img ref={image} alt="" className="size-12 rounded object-cover" />;
 }
 
 function GalleryModal({ row, onClose }: { row: GalleryRow; onClose: () => void }) {
@@ -478,7 +478,9 @@ export default function KelolaGambarPage() {
   const [searchInput, setSearchInput] = useState("");
   useEffect(() => {
     const query = new URLSearchParams(window.location.search).get("q");
-    if (query) setSearchInput(query);
+    if (!query) return;
+    const task = window.setTimeout(() => setSearchInput(query), 0);
+    return () => window.clearTimeout(task);
   }, []);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);

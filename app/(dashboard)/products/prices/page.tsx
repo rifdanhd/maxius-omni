@@ -442,7 +442,9 @@ export default function KelolaHargaPage() {
   const [searchInput, setSearchInput] = useState("");
   useEffect(() => {
     const query = new URLSearchParams(window.location.search).get("q");
-    if (query) setSearchInput(query);
+    if (!query) return;
+    const task = window.setTimeout(() => setSearchInput(query), 0);
+    return () => window.clearTimeout(task);
   }, []);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState(SORT_OPTIONS[0]);
