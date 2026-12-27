@@ -7,6 +7,7 @@ import {
   SESSION_MAX_AGE_S,
 } from "@/lib/services/auth.service";
 import { isLoginOriginValid } from "@/lib/security/session";
+import { appOrigin } from "@/lib/utils/request-origin";
 import { z } from "zod";
 import { limiter, rateKey, rateLimitedResponse } from "@/lib/security/rate-limit";
 import { readLimitedStream } from "@/lib/security/validate-upload";
@@ -89,7 +90,7 @@ export async function POST(req: NextRequest) {
       const res = NextResponse.json({ user: result.user });
       res.cookies.set(SESSION_COOKIE, result.token, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: process.env.RESEARCH_DEMO_MODE === "1" ? appOrigin(req).startsWith("https://") : process.env.NODE_ENV === "production",
         sameSite: "lax",
         path: "/",
         maxAge: SESSION_MAX_AGE_S,

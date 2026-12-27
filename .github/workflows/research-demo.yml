@@ -25,6 +25,7 @@ jobs:
     env:
       RESEARCH_DEMO_MODE: "1"
       NEXT_PUBLIC_RESEARCH_DEMO: "1"
+      APP_ORIGIN: http://127.0.0.1:3000
       POSTGRES_URL: postgresql://maxius_research:ci-only-database-password@localhost:5432/maxius_research_demo
       SYNC_RETRY_DISABLED: "true"
       AUTO_SYNC_DISABLED: "true"
@@ -61,7 +62,7 @@ jobs:
             if curl -fsS http://127.0.0.1:3000/login >/dev/null; then break; fi
             sleep 1
           done
-          npx tsx scripts/test-research-browser.mts
+          npx tsx scripts/test-research-browser.mts || { tail -80 /tmp/research-next.log; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

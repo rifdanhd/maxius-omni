@@ -7,6 +7,7 @@ x-app: &app
   environment: &runtime
     RESEARCH_DEMO_MODE: "1"
     NEXT_PUBLIC_RESEARCH_DEMO: "1"
+    APP_ORIGIN: http://127.0.0.1:3100
     POSTGRES_URL: postgresql://maxius_research:${RESEARCH_DB_PASSWORD:?Set research DB password}@db:5432/maxius_research_demo
     JWT_SECRET: ${JWT_SECRET:?Set new JWT secret}
     PII_ENC_KEY: ${PII_ENC_KEY:?Set new PII key}

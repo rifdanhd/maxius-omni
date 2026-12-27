@@ -7,7 +7,9 @@ try {
   await page.goto(base+"/login");
   await page.locator("#login-username").fill("admin-demo");
   await page.locator("#login-password").fill(process.env.RESEARCH_ADMIN_PASSWORD ?? "");
+  const response=page.waitForResponse(r=>r.url().endsWith("/api/auth/login")&&r.request().method()==="POST");
   await page.locator('button[type="submit"]').click();
+  assert.equal((await response).status(),200,"Login demo harus HTTP 200");
   await page.waitForURL("**/research");
   await page.getByText("MODE SIMULASI — Maxius Demo Penelitian Maxspeed").waitFor();
   await page.getByRole("button",{name:"Simulasi Pengujian",exact:true}).click();
