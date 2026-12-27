@@ -71,7 +71,7 @@ export function withAuth(
     try { dbUser = await verifiedTokenUser(payload); }
     catch (error) {
       console.error("[withAuth] session lookup failed", error);
-      const msg = error instanceof Error && error.message ? error.message : "Terjadi kesalahan server.";
+      const msg = "Terjadi kesalahan server.";
       return Response.json({ error: msg }, { status: 503 });
     }
     if (!dbUser) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -101,7 +101,7 @@ export function withAuth(
         return Response.json({ error: e.message }, { status: 403 });
       }
       console.error("[withAuth] resolveRequestBusiness error:", e);
-      const msg = e instanceof Error && e.message ? e.message : "Terjadi kesalahan server.";
+      const msg = "Terjadi kesalahan server.";
       return Response.json({ error: msg }, { status: 500 });
     }
 
@@ -149,7 +149,7 @@ export function withAuth(
         (e instanceof Error && e.name === "UploadValidationError");
       if (isUpload) return Response.json({ error: (e as Error).message }, { status: (e as UploadValidationError).status || 400 });
       console.error("[withAuth] handler error:", e);
-      const msg = e instanceof Error && e.message ? e.message : "Terjadi kesalahan server.";
+      const msg = "Terjadi kesalahan server.";
       return Response.json({ error: msg }, { status: 500 });
     }
   };
