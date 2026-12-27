@@ -1,0 +1,80 @@
+name: Maxius Reconcile CI
+
+on:
+  push:
+    branches: [fix/reconcile-vps-production]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/fix/reconcile-vps-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: maxius_ci_test
+          POSTGRES_PASSWORD: ci_fixture_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U maxius_ci_test -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      POSTGRES_ADMIN_URL: postgresql://maxius_ci_test:ci_fixture_only@127.0.0.1:5432/postgres
+      POSTGRES_URL: postgresql://maxius_ci_test:ci_fixture_only@127.0.0.1:5432/postgres
+      JWT_SECRET: ci-fixture-only-not-a-production-secret-123456789
+      PII_ENC_KEY: abababababababababababababababababababababababababababababababab
+      APP_ORIGIN: http://127.0.0.1:3000
+      SYNC_RETRY_DISABLED: "true"
+      AUTO_SYNC_DISABLED: "true"
+      AUTO_ORDERS_DISABLED: "true"
+      ORDER_RUN_SWEEP_DISABLED: "true"
+      STOCK_PUSH_ENABLED: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        id: install
+        run: npm ci
+      - name: TypeScript
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsc --noEmit --incremental false
+      - name: Targeted lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npx eslint 'app/(auth)/login/page.tsx' 'app/(dashboard)/dashboard/page.tsx' components/layout/header.tsx components/settings/AddMarketplaceModal.tsx components/settings/StoreIntegration.tsx lib/integrations/shopee.ts lib/services/sync-job.service.ts
+      - name: Shopee signature unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsx scripts/test-shopee-webhook-signature.unit.mts
+      - name: Shopee catalog integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsx scripts/test-shopee-catalog-pull.integration.mts
+      - name: Reconcile queue and migration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsx scripts/test-reconcile-queue.integration.mts
+      - name: Retry integration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsx scripts/test-phase-b-retry.integration.mts
+      - name: Stock synchronization contract
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx tsx scripts/test-stock-sync-contract.integration.mts
+      - name: Next.js build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          STOCK_PUSH_ENABLED: "false"
+        run: npm run build
+      - name: Full repository lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint

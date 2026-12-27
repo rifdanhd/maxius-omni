@@ -429,7 +429,7 @@ export default function DashboardPage() {
                 />
                 <Legend iconType="plainline" verticalAlign="top" align="right" wrapperStyle={{ paddingBottom: "20px", fontSize: "12px" }} />
                 <Line type="monotone" name="Periode Sekarang" dataKey="current" stroke="var(--chart-1)" strokeWidth={2.5} dot={false} activeDot={{ r: 6 }} connectNulls={false} />
-                <Line type="monotone" name="Periode Sebelumnya" dataKey="previous" stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="5 5" dot={false} connectNulls={false} />
+                <Line type="monotone" name="Periode Sebelumnya" dataKey="previous" stroke="var(--chart-2)" strokeWidth={2} strokeDasharray="5 5" dot={false} connectNulls={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -724,13 +724,13 @@ function KpiCard({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`group relative rounded-2xl border bg-card p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
-        active ? "border-primary ring-1 ring-primary/30" : "border-border"
+      className={`group relative rounded-2xl border p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
+        active ? "border-primary/60 bg-accent/35 ring-1 ring-primary/20" : "border-border bg-card"
       }`}
     >
       <div className="flex items-center justify-between">
         <span className="text-sm font-medium text-muted-foreground">{title}</span>
-        <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
+        <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${active ? "bg-primary/10 text-primary" : "bg-muted text-foreground"}`}>
           <Icon size={17} />
         </span>
       </div>
