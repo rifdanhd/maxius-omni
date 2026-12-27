@@ -259,8 +259,8 @@ export default function StockOpnamePage() {
             )}
           </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
+          <table className="max-md:block w-full text-sm">
+            <thead className="max-md:sr-only">
               <tr className="border-b border-border bg-muted text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 <th className="px-5 py-3.5">Kode / Operator</th>
                 <th className="px-5 py-3.5">Catatan</th>
@@ -271,13 +271,13 @@ export default function StockOpnamePage() {
                 <th className="px-5 py-3.5" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="max-md:block max-md:p-2 divide-y divide-border">
               {rows.map((r) => {
                 const pct =
                   r.totalItems > 0 ? Math.round((r.countedItems / r.totalItems) * 100) : 0;
                 return (
-                  <tr key={r.id} className="hover:bg-muted/50 transition-colors">
-                    <td className="px-5 py-4">
+                  <tr key={r.id} className="max-md:grid max-md:gap-2 max-md:rounded-xl max-md:border max-md:bg-card max-md:p-3 max-md:mb-3 hover:bg-muted/50 transition-colors">
+                    <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Kode dan operator</span>
                       <div className="font-semibold text-foreground">{r.code}</div>
                       {r.user?.username && (
                         <div className="mt-0.5 text-xs text-muted-foreground">
@@ -285,14 +285,14 @@ export default function StockOpnamePage() {
                         </div>
                       )}
                     </td>
-                    <td className="px-5 py-4 text-muted-foreground">
+                    <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-muted-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Catatan</span>
                       {r.note ? (
                         <span className="line-clamp-2">{r.note}</span>
                       ) : (
                         <span className="italic text-muted-foreground/60">—</span>
                       )}
                     </td>
-                    <td className="px-5 py-4">
+                    <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Progres</span>
                       <div className="flex flex-col items-center gap-1.5">
                         <span className="text-xs font-medium text-foreground">
                           {fmt(r.countedItems)}/{fmt(r.totalItems)} produk
@@ -306,7 +306,7 @@ export default function StockOpnamePage() {
                         <span className="text-xs text-muted-foreground">{pct}%</span>
                       </div>
                     </td>
-                    <td className="px-5 py-4 text-center">
+                    <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-center"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Selisih</span>
                       {r.diffItems > 0 ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
                           {fmt(r.diffItems)} selisih
@@ -319,14 +319,14 @@ export default function StockOpnamePage() {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
-                    <td className="px-5 py-4">
+                    <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Status</span>
                       <span
                         className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_COLOR[r.status] ?? "text-foreground bg-muted border-border"}`}
                       >
                         {STATUS_LABEL[r.status] ?? r.status}
                       </span>
                     </td>
-                    <td className="px-5 py-4 text-xs text-muted-foreground">
+                    <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-xs text-muted-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Waktu</span>
                       <div>Mulai: {fmtDate(r.startedAt)}</div>
                       {r.finalizedAt && (
                         <div className="text-green-600">Selesai: {fmtDate(r.finalizedAt)}</div>
@@ -335,7 +335,7 @@ export default function StockOpnamePage() {
                         <div className="text-red-500">Batal: {fmtDate(r.cancelledAt)}</div>
                       )}
                     </td>
-                    <td className="px-5 py-4 text-right">
+                    <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-right">
                       {r.status === "COMPLETED" || r.status === "CANCELLED" ? (
                         <button
                           onClick={() => setDetailId(r.id)}
@@ -348,7 +348,7 @@ export default function StockOpnamePage() {
                           onClick={() => setDetailId(r.id)}
                           className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90"
                         >
-                          Input Hitung
+                          Masukkan hasil
                         </button>
                       )}
                     </td>
@@ -818,8 +818,8 @@ function CountModal({
               <span className="text-sm">Memuat detail opname…</span>
             </div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
+            <table className="max-md:block w-full text-sm">
+              <thead className="max-md:sr-only">
                 <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   <th className="pb-3 pr-3">Produk / SKU</th>
                   <th className="px-3 pb-3 text-right">Stok Sistem</th>
@@ -827,14 +827,14 @@ function CountModal({
                   <th className="pl-3 pb-3 text-right">Selisih</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="max-md:block max-md:p-2 divide-y divide-border">
                 {opname.items.map((i) => {
                   const raw = counts.get(i.variantId) ?? "";
                   const n = raw === "" ? null : Number(raw);
                   const diff = n === null || Number.isNaN(n) ? null : n - i.systemStock;
                   return (
-                    <tr key={i.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-3 pr-3">
+                    <tr key={i.id} className="max-md:grid max-md:gap-2 max-md:rounded-xl max-md:border max-md:bg-card max-md:p-3 max-md:mb-3 hover:bg-muted/30 transition-colors">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left py-3 pr-3"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Produk dan SKU</span>
                         <div className="font-medium text-foreground">
                           {i.variant.name || i.variant.sku}
                         </div>
@@ -842,26 +842,26 @@ function CountModal({
                           SKU {i.variant.sku}
                         </div>
                       </td>
-                      <td className="px-3 py-3 text-right font-medium text-foreground">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-3 py-3 text-right font-medium text-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Stok sistem</span>
                         {fmt(i.systemStock)}
                       </td>
-                      <td className="px-3 py-3 text-right">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-3 py-3 text-right"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Hasil hitung</span>
                         {closed ? (
                           <span className="font-medium text-foreground">
-                            {fmt(i.countedStock ?? 0)}
+                            {i.countedStock == null ? "Belum dihitung" : fmt(i.countedStock)}
                           </span>
                         ) : (
                           <input
                             type="number"
                             min={0}
-                            value={raw}
+                            aria-label={`Hasil hitung ${i.variant.sku}`} value={raw}
                             onChange={(e) => setCount(i.variantId, e.target.value)}
                             placeholder="—"
                             className="w-24 rounded-lg border border-border bg-background px-2 py-1.5 text-right text-sm focus:border-ring focus:outline-none"
                           />
                         )}
                       </td>
-                      <td className="pl-3 py-3 text-right">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left pl-3 py-3 text-right"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Selisih</span>
                         {diff === null ? (
                           <span className="text-muted-foreground">—</span>
                         ) : diff === 0 ? (

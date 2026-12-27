@@ -594,6 +594,10 @@ export default function ProductMappingPage() {
       try {
         await loadAll();
         const params = new URLSearchParams(window.location.search);
+        if (params.get("q")) {
+          setTab("mapping");
+          setMapQuery(params.get("q") ?? "");
+        }
         if (params.get("accountId")) {
           setTab("mapping");
           setForm((previous) => ({ ...previous,
@@ -1300,7 +1304,7 @@ export default function ProductMappingPage() {
       <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-foreground md:text-2xl">Hubungkan Produk Antar Toko</h1>
+            <h1 className="text-xl font-bold tracking-tight text-foreground md:text-2xl">Hubungkan SKU antar toko</h1>
             <Tooltip>
               <TooltipTrigger asChild>
                 <button type="button" aria-label="Cara stok efektif dihitung" className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -1336,12 +1340,12 @@ export default function ProductMappingPage() {
 
       {tab !== "antartoko" && <><ol aria-label="Alur menghubungkan produk" className="grid gap-3 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-3">
         {["Bandingkan listing tiap toko", "Pilih satu varian pusat", "Tinjau dan simpan hubungan"].map((step, index) => <li key={step} className="flex items-center gap-3"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{index + 1}</span><span className="font-medium">{step}</span></li>)}
-      </ol>
+      </ol></>}
 
       <details className="rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Bantuan pencocokan &amp; tinjauan SKU <span className="ml-1 font-normal text-muted-foreground">— buka bila ada produk yang sulit dicocokkan</span></summary>
-        <div className="space-y-3 border-t border-border p-3"><SkuReviewPanel onShowUnlinked={() => { changeTab("mapping"); setListFilter("orphan"); setStoreFilter("all"); setMapQuery(""); window.requestAnimationFrame(() => document.getElementById("mapping-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} /><AutoMatchPanel /></div>
-      </details></>}
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Pencocokan massal · Shopee dan TikTok Shop <span className="ml-1 font-normal text-muted-foreground">— buka bila ada produk yang sulit dicocokkan</span></summary>
+        <div className="space-y-3 border-t border-border p-3"><AutoMatchPanel onSaved={loadAll} /><SkuReviewPanel onShowUnlinked={() => { changeTab("mapping"); setListFilter("orphan"); setStoreFilter("all"); setMapQuery(""); window.requestAnimationFrame(() => document.getElementById("mapping-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} /></div>
+      </details>
 
       {error && !detailActive && <ErrorFeedback error={error} className="mb-4" />}
 

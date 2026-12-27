@@ -170,7 +170,7 @@ export default function InventoryHistoryPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Riwayat Inventori</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Telusuri perubahan stok dari pesanan, penjualan, koreksi, dan hitung fisik; mulai dengan mencari produk dan memilih jenis aktivitas yang ingin diperiksa.
+            Cari SKU atau nomor referensi untuk melihat stok sebelum dan sesudah transaksi.
           </p>
         </div>
         <button
@@ -255,24 +255,24 @@ export default function InventoryHistoryPage() {
             <a href="/inventory" className="block mt-2 underline">Periksa Stok Varian</a>
           </div>
         ) : (
-          <table className="w-full min-w-[860px] text-sm">
-              <thead>
+          <table className="max-md:block w-full md:min-w-[860px] text-sm">
+              <thead className="max-md:sr-only">
                 <tr className="border-b border-border bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3">Referensi</th>
                   <th className="px-4 py-3">Waktu</th>
                   <th className="px-4 py-3">Produk</th>
                   <th className="px-4 py-3">SKU</th>
-                  <th className="px-4 py-3">Event</th>
+                  <th className="px-4 py-3">Aktivitas</th>
                   <th className="px-4 py-3 text-right">Fisik (sebelum → sesudah)</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="max-md:block max-md:p-2">
                 {items.map((it) => {
                   const style = KIND_STYLE[it.eventKind] ?? KIND_STYLE.OTHER;
                   const Icon = style.icon;
                   return (
-                    <tr key={`${it.source}-${it.id}`} className="border-b border-border last:border-0 hover:bg-muted">
-                      <td className="px-4 py-3">
+                    <tr key={`${it.source}-${it.id}`} className="max-md:grid max-md:gap-2 max-md:rounded-xl max-md:border max-md:bg-card max-md:p-3 max-md:mb-3 border-b border-border last:border-0 hover:bg-muted">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-3"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Referensi</span>
                         <div className="flex items-center gap-2">
                           <span className={`rounded-md p-1.5 ${style.cls}`} title={style.label}>
                             <Icon className="h-3.5 w-3.5" />
@@ -282,17 +282,17 @@ export default function InventoryHistoryPage() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-3 whitespace-nowrap text-muted-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Waktu</span>
                         {fmtDate(it.occurredAt)}
                       </td>
-                      <td className="max-w-52 truncate px-4 py-3 text-foreground">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left max-w-52 truncate px-4 py-3 text-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Produk</span>
                         {it.productName ?? "—"}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-foreground">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-3 font-mono text-xs text-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">SKU</span>
                         {it.sku ?? "—"}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className={`font-medium ${it.eventKind === "OVERSELL" ? "text-foreground" : "text-foreground"}`}>
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-3"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Aktivitas</span>
+                        <div className={`font-medium ${it.eventKind === "OVERSELL" ? "text-destructive" : "text-foreground"}`}>
                           {it.event}
                         </div>
                         {(it.accountLabel || it.username) && (
@@ -301,12 +301,12 @@ export default function InventoryHistoryPage() {
                           </div>
                         )}
                         {it.note && it.note !== it.event && (
-                          <div className="mt-0.5 max-w-72 truncate text-xs text-muted-foreground" title={it.note}>
+                          <div className="mt-0.5 max-w-72 break-words text-xs text-muted-foreground" title={it.note}>
                             {it.note}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-3 text-right whitespace-nowrap"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Stok fisik sebelum → sesudah</span>
                         {it.changeQty === null ? (
                           <span
                             className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-semibold text-foreground"

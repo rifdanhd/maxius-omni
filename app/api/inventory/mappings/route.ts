@@ -18,6 +18,7 @@ const mappingSchema = z.object({
   masterProductId: z.string().trim().min(1).max(200).optional(),
   newProductName: z.string().max(2000).optional(),
   sku: z.string().max(200).optional(),
+  sellerSku: z.string().trim().min(1).max(200).optional(),
   internalSku: z.string().trim().min(1).max(200).optional(),
   stock: stockQuantity.optional(),
   safetyStock: stockQuantity.optional(),
@@ -154,7 +155,7 @@ export const POST = withAuth(async (req) => {
     variantId = resolution.variantId ?? undefined;
   }
   const existingForChannel = await tx.productMapping.findUnique({ where: { accountId_channelSku: { accountId, channelSku } } });
-  sellerSku ??= existingForChannel?.sellerSku ?? undefined;
+  sellerSku ??= existingForChannel?.sellerSku ?? body.sellerSku ?? undefined;
   if (existingForChannel?.variantId && existingForChannel.variantId !== variantId) {
     return NextResponse.json({ error: "SKU ini sudah terhubung ke varian lain di toko yang sama. Gunakan Ganti Varian pada mapping yang ada." }, { status: 409 });
   }

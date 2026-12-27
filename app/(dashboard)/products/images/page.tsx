@@ -98,6 +98,17 @@ function fileToDataUrl(file: File): Promise<string> {
 
 /* ------------------------------ Gallery Detail Modal ------------------------------ */
 
+function PreviewFile({ file }: { file: File }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return url ? <img src={url} alt="" className="size-12 rounded object-cover" /> : null;
+}
+
 function GalleryModal({ row, onClose }: { row: GalleryRow; onClose: () => void }) {
   const [images, setImages] = useState<ImageRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -276,7 +287,11 @@ function GalleryModal({ row, onClose }: { row: GalleryRow; onClose: () => void }
                 accept="image/*"
                 multiple
                 className="hidden"
-                onChange={(e) => setPendingFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  setPendingFiles((prev) => Array.from(new Map([...prev, ...files].map(file => [JSON.stringify([file.name,file.size,file.lastModified]), file] as const)).values()));
+                }}
               />
               <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
                 <input
@@ -292,9 +307,10 @@ function GalleryModal({ row, onClose }: { row: GalleryRow; onClose: () => void }
               <div className="flex items-center gap-2 flex-wrap text-xs text-foreground">
                 {pendingFiles.map((f, i) => (
                   <span key={i} className="inline-flex items-center gap-1 bg-muted px-2 py-1 rounded-md">
-                    {f.name}
+                    <PreviewFile file={f} />
+                    <span className="max-w-36 truncate">{f.name}</span>
                     <button
-                      onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
+                      aria-label={`Hapus ${f.name} dari antrean`} onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))}
                       className="text-muted-foreground hover:text-foreground"
                     >
                       <X size={12} />
@@ -460,6 +476,10 @@ export default function KelolaGambarPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [searchInput, setSearchInput] = useState("");
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search).get("q");
+    if (query) setSearchInput(query);
+  }, []);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
 
@@ -595,7 +615,7 @@ export default function KelolaGambarPage() {
           <div>
             <h1 className="text-xl font-bold text-foreground">Kelola Gambar</h1>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-              Pilih produk → tambah foto → tentukan foto utama. Gambar disimpan di katalog pusat; perubahan di sini belum mengubah gambar marketplace. Label jumlah foto cukup hanya menghitung foto, bukan memeriksa kecocokan setiap varian.
+              Pilih produk, unggah foto lalu tentukan sampul. Foto hanya berubah di katalog pusat. Periksa sendiri kesesuaian foto tiap varian.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -650,7 +670,7 @@ export default function KelolaGambarPage() {
               <ChevronDown size={14} />
             </button>
             {filterOpen && (
-              <div className="absolute max-w-[calc(100vw-2rem)] left-0 top-full mt-1 w-80 bg-card border border-border rounded-xl shadow-xl z-30 p-4 flex flex-col gap-4">
+              <div className="fixed left-1/2 top-[12vh] max-h-[75vh] -translate-x-1/2 overflow-y-auto sm:absolute sm:left-0 sm:top-full sm:translate-x-0 max-w-[calc(100vw-2rem)] mt-1 w-80 bg-card border border-border rounded-xl shadow-xl z-30 p-4 flex flex-col gap-4">
                 <div>
                   <p className="text-xs font-bold text-foreground mb-2 uppercase tracking-wide">Kategori</p>
                   <input
@@ -713,13 +733,13 @@ export default function KelolaGambarPage() {
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-muted border-b border-border text-foreground font-semibold">
+          <table className="max-md:block w-full text-sm text-left">
+            <thead className="max-md:block max-md:[&_th:nth-child(n+3)]:hidden bg-muted border-b border-border text-foreground font-semibold">
               <tr>
                 <th className="px-5 py-3 w-10">
-                  <input type="checkbox" className="w-4 h-4 rounded border-border" checked={allPageSelected} onChange={toggleAll} />
+                  <input type="checkbox" className="w-4 h-4 rounded border-border" aria-label="Pilih semua produk di halaman ini" checked={allPageSelected} onChange={toggleAll} />
                 </th>
-                <th className="px-5 py-3">Informasi Produk</th>
+                <th className="px-5 py-3">Produk</th>
                 <th className="px-5 py-3">Kategori</th>
                 <th className="px-5 py-3">Varian</th>
                 <th className="px-5 py-3">Total Gambar</th>
@@ -727,7 +747,7 @@ export default function KelolaGambarPage() {
                 <th className="px-5 py-3 text-right">Atur</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block max-md:p-2">
               {loading ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-12 text-center text-muted-foreground">Memuat galeri...</td>
@@ -767,8 +787,8 @@ export default function KelolaGambarPage() {
                 rows.map((row) => {
                   const badge = statusBadge(row);
                   return (
-                    <tr key={row.id} className="border-b border-border hover:bg-muted/50 align-top">
-                      <td className="px-5 py-4 pt-5">
+                    <tr key={row.id} className="max-md:grid max-md:gap-2 max-md:rounded-xl max-md:border max-md:bg-card max-md:p-3 max-md:mb-3 border-b border-border hover:bg-muted/50 align-top">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 pt-5">
                         <input
                           type="checkbox"
                           className="w-4 h-4 rounded border-border"
@@ -784,7 +804,7 @@ export default function KelolaGambarPage() {
                         />
                       </td>
 
-                      <td className="px-5 py-4">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4">
                         <div className="flex gap-3">
                           {row.imageUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -801,7 +821,7 @@ export default function KelolaGambarPage() {
                         </div>
                       </td>
 
-                      <td className="px-5 py-4 text-foreground">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Kategori</span>
                         {row.category ? (
                           <span className="inline-block text-[10px] font-semibold bg-muted text-foreground px-2 py-0.5 rounded">
                             {row.category}
@@ -811,11 +831,11 @@ export default function KelolaGambarPage() {
                         )}
                       </td>
 
-                      <td className="px-5 py-4 text-foreground font-semibold">{row.variantCount}</td>
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-foreground font-semibold"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Varian</span>{row.variantCount}</td>
 
-                      <td className="px-5 py-4 text-foreground font-semibold">{row.totalImages}</td>
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-foreground font-semibold"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Jumlah gambar</span>{row.totalImages}</td>
 
-                      <td className="px-5 py-4">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Kelengkapan foto</span>
                         <StatusBadge status={row.complete ? "success" : "warning"} label={badge.label} />
                         {row.totalImages > 0 && (
                           <div className="text-[11px] text-muted-foreground mt-1">
@@ -824,12 +844,12 @@ export default function KelolaGambarPage() {
                         )}
                       </td>
 
-                      <td className="px-5 py-4 text-right">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-right">
                         <button
                           onClick={() => setDetailRow(row)}
                           className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground bg-card hover:bg-muted"
                         >
-                          <Images size={14} /> Lihat Gambar
+                          <Images size={14} /> Atur gambar
                         </button>
                       </td>
                     </tr>

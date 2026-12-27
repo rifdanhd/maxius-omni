@@ -440,6 +440,10 @@ export default function KelolaHargaPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [searchInput, setSearchInput] = useState("");
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search).get("q");
+    if (query) setSearchInput(query);
+  }, []);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState(SORT_OPTIONS[0]);
   const [sortOpen, setSortOpen] = useState(false);
@@ -599,7 +603,7 @@ export default function KelolaHargaPage() {
   }
 
   async function saveDefaultPrice(row: PricingRow, price: number) {
-    if (!await confirmAction(`Simpan harga utama ${row.sku} menjadi ${fmtRp(price)}? ${row.markets.filter((market) => market.overridePrice === null).length} listing mengikuti perubahan ini.`)) return;
+    if (!await confirmAction(`Ubah harga utama ${row.sku} dari ${fmtRp(row.defaultPrice)} menjadi ${fmtRp(price)}? ${row.markets.filter((market) => market.overridePrice === null).length} listing mengikuti perubahan ini.`)) return;
     const res = await authFetch(`/api/products/pricing/${row.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -627,7 +631,7 @@ export default function KelolaHargaPage() {
   }
 
   async function saveOverridePrice(row: PricingRow, market: Market, price: number) {
-    if (!await confirmAction(`Ubah target harga ${market.accountLabel} / ${market.channelSku} menjadi ${fmtRp(price)}? Harga toko lain tetap mengikuti pengaturannya.`)) return;
+    if (!await confirmAction(`Ubah harga ${row.sku} di ${market.accountLabel} / ${market.channelSku} dari ${fmtRp(market.price)} menjadi ${fmtRp(price)}? Harga toko lain tetap mengikuti pengaturannya.`)) return;
     const res = await authFetch(
       `/api/products/pricing/${row.id}/marketplace/${market.id}`,
       {
@@ -706,10 +710,10 @@ export default function KelolaHargaPage() {
           <div>
             <h1 className="text-xl font-bold text-foreground">Kelola Harga</h1>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-              Atur harga setiap variasi dan harga khusus per toko; mulai dengan mencari produk, lalu klik ikon pensil untuk mengisi Harga Utama (Default).
+              Cari SKU pusat, lalu pilih ikon pensil untuk meninjau perubahan harga.
             </p>
             <p className="mt-2 text-sm text-muted-foreground max-w-2xl">
-              Harga Utama berlaku untuk toko yang mengikuti harga utama; Harga Khusus hanya berlaku di toko itu. Menyimpan harga memicu pembaruan ke marketplace, tetapi belum berarti pembaruan di toko sudah berhasil.
+              Harga khusus hanya berlaku di toko yang dipilih. Saat disimpan, harga dikirim ke marketplace. Periksa status penerimaan setiap toko.
               {" "}<a href="/logs" className="font-medium underline">Periksa hasil pengiriman di Log Aktivitas.</a>
             </p>
           </div>
@@ -815,7 +819,7 @@ export default function KelolaHargaPage() {
               <ChevronDown size={14} />
             </button>
             {filterOpen && (
-              <div className="absolute max-w-[calc(100vw-2rem)] left-0 top-full mt-1 w-80 bg-card border border-border rounded-xl shadow-xl z-30 p-4 flex flex-col gap-4">
+              <div className="fixed left-1/2 top-[12vh] max-h-[75vh] -translate-x-1/2 overflow-y-auto sm:absolute sm:left-0 sm:top-full sm:translate-x-0 max-w-[calc(100vw-2rem)] mt-1 w-80 bg-card border border-border rounded-xl shadow-xl z-30 p-4 flex flex-col gap-4">
                 <div>
                   <p className="text-xs font-bold text-foreground mb-2 uppercase tracking-wide">
                     Kategori
@@ -921,14 +925,14 @@ export default function KelolaHargaPage() {
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-muted border-b border-border text-foreground font-semibold">
+          <table className="max-md:block w-full text-sm text-left">
+            <thead className="max-md:block max-md:[&_th:nth-child(n+3)]:hidden bg-muted border-b border-border text-foreground font-semibold">
               <tr>
                 <th className="px-5 py-3 w-10">
                   <input
                     type="checkbox"
                     className="w-4 h-4 rounded border-border"
-                    checked={allPageSelected}
+                    aria-label="Pilih semua produk di halaman ini" checked={allPageSelected}
                     onChange={toggleAll}
                   />
                 </th>
@@ -943,12 +947,12 @@ export default function KelolaHargaPage() {
                 </th>
                 <th className="px-5 py-3 text-right">Harga Utama (Default)</th>
                 <th className="px-5 py-3">Toko</th>
-                <th className="px-5 py-3">SKU Marketplace</th>
+                <th className="px-5 py-3">Kode marketplace</th>
                 <th className="px-5 py-3 text-right">Target Harga Toko</th>
                 <th className="px-5 py-3">Waktu</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block max-md:p-2">
               {loading ? (
                 <tr>
                   <td colSpan={7} className="px-5 py-6">
@@ -976,8 +980,8 @@ export default function KelolaHargaPage() {
                 rows.map((row) => {
                   const checked = selected.has(row.id);
                   return (
-                    <tr key={row.id} className="border-b border-border hover:bg-muted/50 align-top">
-                      <td className="px-5 py-4 pt-5">
+                    <tr key={row.id} className="max-md:grid max-md:gap-2 max-md:rounded-xl max-md:border max-md:bg-card max-md:p-3 max-md:mb-3 border-b border-border hover:bg-muted/50 align-top">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 pt-5">
                         <input
                           type="checkbox"
                           className="w-4 h-4 rounded border-border"
@@ -994,7 +998,7 @@ export default function KelolaHargaPage() {
                       </td>
 
                       {/* Informasi Produk */}
-                      <td className="px-5 py-4">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4">
                         <div className="flex gap-3">
                           {row.product?.imageUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -1006,7 +1010,7 @@ export default function KelolaHargaPage() {
                           ) : (
                             <div className="w-12 h-12 bg-muted rounded object-cover shrink-0"></div>
                           )}
-                          <div className="max-w-[220px]">
+                          <div className="min-w-0 break-words md:max-w-[220px]">
                             <div className="text-foreground font-bold leading-tight">
                               {row.product?.name ?? row.sku}
                             </div>
@@ -1023,7 +1027,7 @@ export default function KelolaHargaPage() {
                       </td>
 
                       {/* Harga Default */}
-                      <td className="px-5 py-4">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Harga utama</span>
                         <div className="relative flex justify-end">
                           <InlinePrice
                             value={row.defaultPrice}
@@ -1038,7 +1042,7 @@ export default function KelolaHargaPage() {
                       </td>
 
                       {/* Toko */}
-                      <td className="px-5 py-4">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Toko</span>
                         <div className="flex flex-col gap-1.5">
                           {row.markets.length === 0 && (
                             <span className="text-muted-foreground text-xs">—</span>
@@ -1057,8 +1061,8 @@ export default function KelolaHargaPage() {
                         </div>
                       </td>
 
-                      {/* SKU Marketplace */}
-                      <td className="px-5 py-4">
+                      {/* Kode marketplace */}
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Kode marketplace</span>
                         <div className="flex flex-col gap-1.5">
                           {row.markets.length === 0 && (
                             <span className="text-muted-foreground text-xs">—</span>
@@ -1075,14 +1079,14 @@ export default function KelolaHargaPage() {
                       </td>
 
                       {/* Harga */}
-                      <td className="px-5 py-4">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Target harga toko</span>
                         <div className="flex flex-col gap-1.5 items-end">
                           {row.markets.length === 0 && (
                             <span className="text-muted-foreground text-xs">—</span>
                           )}
                           {row.markets.map((m) => (
                             <div key={m.id} className="relative flex flex-col items-end">
-                              <span className="mb-1 text-[10px] text-muted-foreground">{m.accountLabel} · {m.overridePrice === null ? "Ikut harga utama" : "Harga khusus"}</span>
+                              <span className="mb-1 break-all text-xs text-muted-foreground">{m.accountLabel} · {m.channelSku} · {m.overridePrice === null ? "Ikut harga utama" : "Harga khusus"}</span>
                               <InlinePrice
                                 value={m.price}
                                 onSave={(p) => saveOverridePrice(row, m, p)}
@@ -1103,7 +1107,7 @@ export default function KelolaHargaPage() {
                       </td>
 
                       {/* Waktu */}
-                      <td className="px-5 py-4 text-xs text-muted-foreground whitespace-nowrap">
+                      <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-5 py-4 text-xs text-muted-foreground whitespace-nowrap"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Diperbarui</span>
                         <div>
                           Dibuat:{" "}
                           <span className="text-foreground">{fmtDate(row.createdAt)}</span>

@@ -3,12 +3,12 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authFetch } from "@/lib/utils/api-client";
-import { Check, Eye, Link2, RefreshCw, Sparkles } from "lucide-react";
+import { Eye, Link2, RefreshCw, Sparkles } from "lucide-react";
 
 type Row = { accountId: string; accountLabel: string; platformProductId: string; channelSku: string; sellerSku: string | null; title: string | null; variantName: string | null; imageUrl: string | null; stock: number; bucket: "exact" | "suggested" | "review" | "new"; score: number; candidate: { id: string; sku: string; name: string; imageUrl: string | null; stock: number } | null };
 type Preview = { rows: Row[]; counts: Record<Row["bucket"], number> };
 type Account = { id: string; label: string; platform: string };
-const labels = { exact: "SKU sama — tinjau", suggested: "Kandidat serupa", review: "Perlu dicek", new: "Usulkan master baru" } as const;
+const labels = { exact: "Cocok lengkap", suggested: "Kandidat serupa", review: "Perlu dicek", new: "Belum ada kandidat" } as const;
 async function readApiResponse<T>(response: Response): Promise<T> {
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) {
@@ -21,7 +21,11 @@ async function readApiResponse<T>(response: Response): Promise<T> {
   return data;
 }
 
-export function AutoMatchPanel() {
+export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
+  const [bucket, setBucket] = useState<Row["bucket"]>("exact");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [result, setResult] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [accountId, setAccountId] = useState("");
   const [selected, setSelected] = useState<Record<string, boolean>>({});
@@ -31,10 +35,10 @@ export function AutoMatchPanel() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const key = (row: Row) => `${row.accountId}:${row.channelSku}`;
   useEffect(() => {
-    authFetch("/api/accounts").then((response) => readApiResponse<{ accounts: Account[] }>(response)).then((data) => setAccounts(data.accounts.filter((account) => account.platform === "TIKTOK_SHOP"))).catch(() => setMessage("Daftar akun marketplace belum dapat dimuat."));
+    authFetch("/api/accounts").then((response) => readApiResponse<{ accounts: Account[] }>(response)).then((data) => setAccounts(data.accounts.filter((account) => ["TIKTOK_SHOP","SHOPEE"].includes(account.platform)))).catch(() => setMessage("Daftar akun marketplace belum dapat dimuat."));
   }, []);
   async function runPreview() {
-    setLoading(true); setMessage(null);
+    setLoading(true); setMessage(null); setPreview(null); setSelected({}); setPage(0); setQuery("");
     try {
       const response = await authFetch(`/api/inventory/auto-match${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`);
       const data = await readApiResponse<Preview>(response);
@@ -43,27 +47,57 @@ export function AutoMatchPanel() {
   }
   async function apply() {
     if (!preview) return;
-    const decisions = preview.rows.filter((row) => selected[key(row)]).map((row) => row.bucket === "new"
-      ? { accountId: row.accountId, channelSku: row.channelSku, createMaster: true, masterName: row.title ?? row.channelSku, sku: row.sellerSku?.trim() || `AUTO-${row.channelSku.replace(/[^A-Za-z0-9]+/g, "-").toUpperCase()}`, imageUrl: row.imageUrl }
-      : { accountId: row.accountId, channelSku: row.channelSku, variantId: row.candidate?.id });
-    if (!decisions.length) return setMessage("Pilih minimal satu baris.");
+    const decisions = visible.filter(row => selected[key(row)] && row.candidate)
+      .map(row => ({accountId:row.accountId,channelSku:row.channelSku,variantId:row.candidate!.id}));
+    if (!decisions.length || !window.confirm(`Hubungkan ${decisions.length} varian pada halaman ini? Periksa warna, ukuran dan isi paket. Pesanan berikutnya akan memakai stok pusat yang dipilih.`)) return;
     setSaving(true); setMessage(null);
     try {
       const response = await authFetch("/api/inventory/auto-match", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisions }) });
       const data = await readApiResponse<{ mapped: number; created: number }>(response);
-      setMessage(`${data.mapped} mapping tersimpan, ${data.created} master baru dibuat.`); await runPreview();
+      setResult(`${data.mapped} varian berhasil dihubungkan.`);
+      await runPreview();
+      if (onSaved) await onSaved().catch(() => setMessage("Muat ulang daftar hubungan untuk melihat hasil terbaru."));
     } catch (error) { setMessage(error instanceof Error ? error.message : "Penyimpanan gagal."); } finally { setSaving(false); }
   }
-  return <section className="rounded-xl border border-primary/30 bg-primary/5 p-4 md:p-5">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="flex items-center gap-2 text-base font-semibold"><Sparkles size={17} /> Cari kandidat varian pusat</h2><p className="mt-1 text-xs text-muted-foreground">Bandingkan produk toko dengan kandidat pusat. SKU yang sama belum menjamin barang yang sama; periksa varian sebelum mencentang pilihan.</p></div>
-      <div className="flex flex-wrap gap-2"><select aria-label="Pilih akun TikTok" value={accountId} onChange={(event) => setAccountId(event.target.value)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="">Pilih satu akun TikTok…</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}</select><Button size="sm" variant="outline" onClick={runPreview} disabled={loading || !accountId}>{loading ? <RefreshCw className="animate-spin" size={14} /> : <Eye size={14} />} Preview</Button></div>
+  const filtered = (preview?.rows ?? []).filter(row => row.bucket === bucket &&
+    [row.title,row.channelSku,row.sellerSku,row.variantName,row.candidate?.sku].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = filtered.slice(page*50, page*50+50);
+  const count = visible.filter(row => selected[key(row)]).length;
+  const busy = saving || loading;
+  function reset() { setSelected({}); setPage(0); setMessage(null); }
+  return <section className="rounded-xl border bg-card p-4">
+    <h2 className="flex items-center gap-2 font-semibold"><Sparkles size={17} /> Pencocokan massal</h2>
+    <p className="my-2 text-sm text-muted-foreground">Pilih satu toko. Shopee memakai data yang sudah tersimpan tanpa hubungan pusat. TikTok Shop memakai daftar produk belum terhubung. Pratinjau tidak mengubah stok.</p>
+    <div className="flex flex-wrap gap-2">
+      <select className="min-w-0 max-w-full rounded-md border bg-background p-2 text-sm" aria-label="Akun marketplace" disabled={busy} value={accountId}
+        onChange={e => { reset(); setAccountId(e.target.value); setPreview(null); setResult(""); }}>
+        <option value="">Pilih toko</option>
+        {accounts.map(a => <option key={a.id} value={a.id}>{a.label} · {a.platform === "SHOPEE" ? "Shopee" : "TikTok Shop"}</option>)}
+      </select>
+      <Button disabled={busy || !accountId} onClick={() => { setResult(""); void runPreview(); }}>{loading ? <RefreshCw className="animate-spin" /> : <Eye />} Pratinjau</Button>
     </div>
-    {message && <p className="mt-3 rounded-md bg-background px-3 py-2 text-xs">{message}</p>}
-    {preview && <>
-      <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">{(Object.keys(labels) as Row["bucket"][]).map((bucket) => <div key={bucket} className="rounded-lg bg-background px-3 py-2"><p className="text-[11px] text-muted-foreground">{labels[bucket]}</p><p className="text-lg font-bold">{preview.counts[bucket]}</p></div>)}</div>
-      <div className="mt-4 flex justify-end"><Button size="sm" onClick={apply} disabled={saving}><Link2 size={14} /> {saving ? "Menyimpan..." : `Setujui pilihan (${Object.values(selected).filter(Boolean).length})`}</Button></div>
-      <div className="mt-3 space-y-2">{preview.rows.map((row) => <label key={key(row)} className="flex cursor-pointer flex-wrap items-center gap-3 rounded-lg border bg-background p-3 text-sm"><input type="checkbox" checked={!!selected[key(row)]} onChange={(event) => setSelected((current) => ({ ...current, [key(row)]: event.target.checked }))} /><div className="flex items-center gap-2"><img src={row.imageUrl || "/placeholder-product.svg"} alt="" className="size-10 rounded object-cover" /><div><p className="font-medium">{row.title || "Produk marketplace"}</p><p className="font-mono text-xs text-muted-foreground">{row.sellerSku || row.channelSku} · {row.accountLabel}</p></div></div><span className="text-muted-foreground">→</span><div className="flex items-center gap-2">{row.candidate?.imageUrl && <img src={row.candidate.imageUrl} alt="" className="size-10 rounded object-cover" />}<div><p className="font-medium">{row.candidate ? `${row.candidate.name} / ${row.candidate.sku}` : "Buat master baru"}</p><p className="text-xs text-muted-foreground">{labels[row.bucket]} · skor {(row.score * 100).toFixed(0)}%</p></div></div><Check className="ml-auto text-primary" size={16} /></label>)}</div>
-    </>}
+    {message && <p role="alert" className="my-2 text-sm text-destructive">{message}</p>}
+    {result && <p role="status" className="my-2 text-sm">{result}</p>}
+    {preview && <fieldset disabled={busy} className="mt-4 min-w-0 space-y-3">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{(Object.keys(labels) as Row["bucket"][]).map(k =>
+        <button key={k} aria-pressed={bucket===k} className="rounded-lg border p-3 text-left text-sm aria-pressed:border-primary aria-pressed:bg-primary/5" onClick={() => { reset(); setBucket(k); }}>
+          {labels[k]}<strong className="block text-xl">{preview.counts[k]}</strong>
+        </button>)}</div>
+      <p className="text-xs">Cocok lengkap memerlukan satu SKU unik, judul dan nama varian yang sama. Periksa juga isi paket. Pilihan dihapus saat mengganti halaman atau filter.</p>
+      <input className="w-full rounded-md border bg-background p-2 text-sm" value={query} placeholder="Cari SKU, kode toko, produk atau varian" aria-label="Cari kandidat" onChange={e => {reset(); setQuery(e.target.value);}} />
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        {bucket === "exact" && visible.length > 0 && <label><input type="checkbox" checked={count === visible.length} onChange={e => setSelected(e.target.checked ? Object.fromEntries(visible.map(row => [key(row),true])) : {})} /> Pilih halaman ini</label>}
+        <Button disabled={!count || busy} onClick={apply}><Link2 /> Hubungkan ({count})</Button>
+        <button disabled={!page} className="underline disabled:opacity-40" onClick={() => {setPage(page-1); setSelected({});}}>Sebelumnya</button>
+        <span>{filtered.length ? page*50+1 : 0}–{page*50+visible.length} dari {filtered.length}</span>
+        <button disabled={(page+1)*50 >= filtered.length} className="underline disabled:opacity-40" onClick={() => {setPage(page+1); setSelected({});}}>Berikutnya</button>
+      </div>
+      {!visible.length && <p className="text-sm">Tidak ada kandidat dalam kelompok ini. Periksa kelompok lain atau ubah pencarian.</p>}
+      {visible.map(row => <label className="grid items-center gap-3 rounded-xl border p-3 text-sm sm:grid-cols-[auto_1fr_1fr]" key={key(row)}>
+        <input type="checkbox" disabled={!row.candidate} checked={!!selected[key(row)]} onChange={e => setSelected({...selected,[key(row)]:e.target.checked})} />
+        <span className="break-words">{row.title} · {row.variantName || "Atribut belum tersedia"}<small className="block break-all">SKU penjual {row.sellerSku || "—"} · Kode {row.channelSku}</small></span>
+        <span className="break-words">{row.candidate ? row.candidate.name : "Periksa di Produk Master"}<strong className="block break-all">{row.candidate?.sku}</strong></span>
+      </label>)}
+    </fieldset>}
   </section>;
 }

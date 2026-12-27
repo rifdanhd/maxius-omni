@@ -1,3 +1,4 @@
+import { lockSellerSkus } from "@/lib/services/master-sku.service";
 import crypto from "node:crypto";
 import * as cheerio from "cheerio";
 import { prisma } from "@/lib/db/prisma";
@@ -865,6 +866,13 @@ export async function saveProductCopyAsDraft(input: SaveDraftInput): Promise<{ i
     throw new CopyError("NOT_PARSEABLE", "Produk dengan nama dan sumber yang sama sudah ada. Buka Produk Master untuk mengeditnya; data dan gambar lama tetap tersimpan.");
   }
 
+    const codes = variantsForCreate.map((item) => item.sku);
+    await lockSellerSkus(tx, input.businessId, codes.map((code) => code.toUpperCase()));
+    const conflict = await tx.productVariant.findFirst({
+      where: { masterProduct: { businessId: input.businessId }, sku: { in: codes, mode: "insensitive" } },
+      select: { sku: true },
+    });
+    if (conflict) throw new CopyError("NOT_PARSEABLE", `SKU ${conflict.sku} sudah ada. Ganti kode atau buka Produk Master.`);
     const product = await tx.masterProduct.create({
       data: {
         name,
