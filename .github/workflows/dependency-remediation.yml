@@ -5,7 +5,7 @@ on:
     paths: [.github/workflows/dependency-remediation.yml]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   resolve:
     if: github.ref == 'refs/heads/fix/reconcile-vps-production'
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          persist-credentials: false
+          persist-credentials: true
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -49,6 +49,17 @@ jobs:
           export JWT_SECRET="$(openssl rand -base64 48)"
           echo "::add-mask::$JWT_SECRET"
           npm run build
+      - name: Persist verified manifests to repair branch only
+        if: ${{ success() }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/fix/reconcile-vps-production
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- package.json package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "fix: persist audited dependency manifests"
+            git push origin HEAD:refs/heads/fix/reconcile-vps-production
+          fi
       - name: Save candidate manifests for review
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v5
