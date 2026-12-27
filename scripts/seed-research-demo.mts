@@ -17,7 +17,7 @@ try {
     const names = ["Maxspeed Indonesia", "Raxen Indonesia", "Kaos Kaki Sport", "Elite Sock"];
     for (const platform of ["SHOPEE", "TIKTOK_SHOP"]) for (let i = 0; i < names.length; i++) {
       const id = "research-" + platform + "-" + i;
-      await tx.platformAccount.upsert({ where: { id }, create: { id, platform, label: names[i] + " (Simulasi)", businessId: RESEARCH_BUSINESS_ID, stockPushEnabled: false }, update: {} });
+      await tx.platformAccount.upsert({ where: { id }, create: { id, platform, label: (platform === "TIKTOK_SHOP" && i === 1 ? "Raxen.id" : names[i]) + " (Simulasi)", businessId: RESEARCH_BUSINESS_ID, stockPushEnabled: false }, update: { label: (platform === "TIKTOK_SHOP" && i === 1 ? "Raxen.id" : names[i]) + " (Simulasi)" } });
     }
     for (const [i, color] of ["BLUE", "BLACK", "WHITE"].entries()) {
       const id = "research-product-" + i;

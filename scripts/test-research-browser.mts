@@ -11,7 +11,7 @@ try {
   await page.locator('button[type="submit"]').click();
   assert.equal((await response).status(),200,"Login demo harus HTTP 200");
   await page.waitForURL("**/research");
-  await page.getByText("Mode simulasi",{exact:true}).waitFor();
+  await page.getByText("Demo penelitian",{exact:true}).waitFor();
   await page.getByText("Data sintetis; tidak ada koneksi marketplace asli. Hasil bukan bukti pengujian live.",{exact:true}).waitFor();
   await page.getByRole("link",{name:"Pesanan Marketplace",exact:true}).click();
   await page.getByRole("heading",{name:"Pesanan Marketplace",exact:true}).waitFor();
@@ -21,7 +21,18 @@ try {
   await page.getByText("Hasil U03: PASS",{exact:true}).waitFor();
   await page.waitForFunction(previous=>{const row=document.querySelector("tbody tr"); return Boolean(row && row.textContent?.includes("TikTok Shop") && (row as HTMLElement).innerText !== previous);},previousOrder);
   assert.match(await page.getByRole("row").nth(1).innerText(),/TikTok Shop/);
-  await page.getByRole("link",{name:"Simulasi Pengujian",exact:true}).click();
+  await page.getByRole("button",{name:"Kirim pesanan simulasi",exact:true}).click();
+  await page.getByText("Pesanan: 1 dialokasikan, 0 ditolak lokal, 0 duplikat, 0 gagal teknis.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Ulangi webhook alokasi",exact:true}).click();
+  await page.getByText("Notifikasi duplikat: saldo tidak berubah.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Tandai dikirim",exact:true}).click();
+  await page.getByText(/^Status IN_TRANSIT;/).waitFor();
+  await page.getByRole("button",{name:"Ajukan retur",exact:true}).click();
+  await page.getByText(/^Status RETURN_REQUESTED;/).waitFor();
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Verifikasi retur diterima & layak jual",exact:true}).click();
+  await page.getByText(/^Status RETURNED;/).waitFor();
+  await page.getByRole("link",{name:"Laboratorium Pengujian",exact:true}).click();
   await page.getByRole("button",{name:"Jalankan skenario",exact:true}).click();
   await page.getByText("Hasil U01: PASS",{exact:true}).waitFor();
   const download=page.waitForEvent("download");
@@ -29,5 +40,6 @@ try {
   assert.equal((await download).suggestedFilename(),"maxius-bukti-simulasi.csv");
   assert.equal((await page.request.post(base+"/api/auth/shopee/refresh")).status(),403);
   await page.getByRole("link",{name:"Hasil Evaluasi Penelitian",exact:true}).click();
+  await page.getByRole("heading",{name:"Hasil Evaluasi Penelitian",exact:true}).waitFor();
   await page.screenshot({path:"research-demo-ci.png",fullPage:true});
 } finally {await browser.close();}

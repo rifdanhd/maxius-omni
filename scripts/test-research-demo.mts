@@ -5,24 +5,25 @@ import type { Evidence } from "@/lib/research/scenarios";
 assertResearchDatabase();
 const { prisma } = await import("@/lib/db/prisma");
 const { runResearchScenario } = await import("@/lib/research/run");
-const { scenarios } = await import("@/lib/research/scenarios");
+const { scenarios, criticalScenarios } = await import("@/lib/research/scenarios");
 const evidence: Evidence[] = [];
 try {
   assert.equal(await prisma.platformAccount.count({ where: { businessId: RESEARCH_BUSINESS_ID } }), 8);
   assert.equal(await prisma.platformAccount.count({ where: { businessId: RESEARCH_BUSINESS_ID, OR: [{ accessToken: { not: null } }, { refreshToken: { not: null } }, { appCredentialId: { not: null } }] } }), 0);
   let failures = 0;
   for (const [id] of scenarios) {
-    const repetitions = ["U04","U05","U06","U07","U08","U10","U11","U12","U14"].includes(id) ? 10 : 1;
+    const repetitions = criticalScenarios.includes(id) ? 10 : 1;
     for (let i=0;i<repetitions;i++) {
       const r = await runResearchScenario(id, RESEARCH_ADMIN_ID);
       evidence.push(r);
       console.log(id, i+1, r.status, r.durationMs, r.id);
-      if (id === "U13") assert.equal(r.status, "NOT_TESTED");
-      else if (r.status === "FAIL" || r.status === "NOT_TESTED") failures++;
+      if (r.status === "FAIL" || r.status === "NOT_TESTED") failures++;
+      if(id==="U04") { assert.equal(r.initial,5); assert.equal(r.final,1); assert.equal(r.initialVersion,1); assert.equal(r.finalVersion,2); assert.equal(r.ledger?.length,1); assert.equal(r.ledger?.[0].changeQty,-4); }
       if(id==="U05") {
         const ten=await runResearchScenario(id, RESEARCH_ADMIN_ID,10);
         evidence.push(ten);
         if(ten.status!=="PASS") failures++;
+        assert.equal(ten.initialVersion,1); assert.equal(ten.finalVersion,10);
       }
     }
   }

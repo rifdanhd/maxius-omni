@@ -39,7 +39,7 @@ function ResearchNav() {
     <SidebarGroup key={group}>
       <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-wider">{group}</SidebarGroupLabel>
       <SidebarMenu>
-        {researchSections.map((section, index) => ({ section, index })).filter(({section}) => section.group === group).map(({section, index}) => {
+        {researchSections.map((section, index) => ({ section, index })).filter(({section}) => section.group === group && section.id !== "penyesuaian").map(({section, index}) => {
           const active = pathname === "/research" && selected === index;
           return <SidebarMenuItem key={section.id}>
             <SidebarMenuButton asChild isActive={active} tooltip={section.title} className="h-auto min-h-9 py-2 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground [&>span:last-child]:whitespace-normal [&>span:last-child]:text-clip">
