@@ -163,7 +163,25 @@ export default function ResearchPage() {
     {(tab===1||tab===3)&&stocks}
     {tab===2&&<><div className={box}><p className="mb-2 text-sm">Pilih listing dan SKU internal. ID kanal tidak dipakai sebagai seller SKU.</p><div className="flex flex-wrap gap-2"><select className="max-w-full rounded-md border bg-background p-2" value={mapping} onChange={e=>setMapping(e.target.value)}><option value="">Pilih listing</option>{data.mappings.map(m=><option key={m.id} value={m.id}>{name(m.accountId)} — {m.channelSku} ({m.variantAttributes})</option>)}</select>{selector}<button className={btn} disabled={busy||!mapping} onClick={()=>void act({action:"mapping",mappingId:mapping,variantId:variant})}>Simpan mapping</button></div></div><Table headers={["Akun","ID kanal","Seller SKU asli","SKU internal","Status"]} rows={data.mappings.map(m=>[name(m.accountId),m.channelSku,m.sellerSku??"—",vname(m.variantId),m.variantId?"Terpetakan":"Perlu peninjauan"])}/></>}
     {tab===4&&<div className={box}><div className="flex flex-wrap gap-2">{selector}<select className="rounded-md border bg-background p-2" value={direction} onChange={e=>setDirection(e.target.value)}><option value="IN">Barang masuk</option><option value="OUT">Barang keluar</option></select><input aria-label="Jumlah unit" className="w-28 rounded-md border bg-background p-2" type="number" min={1} max={10000} value={qty} onChange={e=>setQty(Number(e.target.value))}/><button className={btn} disabled={busy} onClick={()=>void act({action:"adjust",variantId:variant,qty,direction,requestId:crypto.randomUUID()})}>Catat mutasi</button></div></div>}
-    {tab===5&&<Table headers={["Order","Akun","Status order simulasi","Jumlah"]} rows={data.orders.map(o=>[o.orderNo,name(o.accountId),o.status,o.items.reduce((s,i)=>s+i.qty,0)])}/>}
+    {tab===5&&<>
+      <section className={box + " space-y-4"}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="font-semibold">Buat pesanan simulasi</h2><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Jalankan U03: satu pesanan 10 unit, dengan stok awal fixture 240. Percobaan membuat SKU pengujian tersendiri dan menyimpan bukti; stok master dan akun marketplace asli tidak digunakan.</p></div>
+          <a href="#simulasi" className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition hover:bg-muted">Skenario lainnya <ArrowRight className="size-4" /></a>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid w-full gap-1.5 text-sm font-medium sm:w-52">Platform pesanan simulasi
+            <select className="h-10 rounded-lg border bg-background px-3" value={platform} onChange={e=>setPlatform(e.target.value)} disabled={busy}>
+              <option value="SHOPEE">Shopee</option><option value="TIKTOK_SHOP">TikTok Shop</option>
+            </select>
+          </label>
+          <button type="button" className={btn} disabled={busy} onClick={()=>void act({action:"run",scenario:"U03",count:5,platform})}>{busy?"Menjalankan…":"Buat pesanan simulasi"}</button>
+        </div>
+        {!data.orders.length&&<p className="rounded-lg bg-muted/60 p-3 text-sm text-muted-foreground">Belum ada pesanan. Buat pesanan simulasi untuk melihat hasilnya di tabel di bawah ini.</p>}
+      </section>
+      <Table headers={["Order","Marketplace","Akun","Status order simulasi","Jumlah (unit)"]} rows={data.orders.map(o=>{const account=data.accounts.find(a=>a.id===o.accountId);return [o.orderNo,account?.platform==="TIKTOK_SHOP"?"TikTok Shop":account?.platform==="SHOPEE"?"Shopee":account?.platform??"—",name(o.accountId),o.status,o.items.reduce((s,i)=>s+i.qty,0)];})}/>
+      <p className="text-xs text-muted-foreground">Menampilkan hingga 150 pesanan simulasi terakhir. Hasil konsistensi stok tercatat terpisah di Hasil Evaluasi Penelitian.</p>
+    </>}
     {tab===6&&<><div className="flex flex-wrap gap-2">{selector}<button className={btn} disabled={busy} onClick={()=>void act({action:"reconcile",variantId:variant})}>Rekonsiliasi snapshot mock</button></div>{discrepancies}<p className="text-sm text-muted-foreground">Snapshot cocok tidak membuktikan readback API resmi.</p></>}
     {tab===7&&<><p className="text-sm">SUCCESS berarti mock berhasil dikirim, bukan bukti marketplace terverifikasi.</p><Table headers={["Job","Akun","Target","Status pengiriman","Retry"]} rows={data.jobs.map(j=>[j.id,name(j.accountId),j.newSellable,j.status,j.retryCount])}/></>}
     {tab===8&&<Table headers={["Referensi","Varian","Alasan","Sebelum","Mutasi","Sesudah","Akun / user","Waktu"]} rows={data.ledger.map(l=>[l.referenceId??l.id,vname(l.variantId),l.reason,l.stockAfter-l.changeQty,l.changeQty,l.stockAfter,(l.accountId?name(l.accountId):l.userId??"Sistem"),new Date(l.createdAt).toLocaleString("id-ID")])}/>}

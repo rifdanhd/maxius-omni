@@ -11,14 +11,23 @@ try {
   await page.locator('button[type="submit"]').click();
   assert.equal((await response).status(),200,"Login demo harus HTTP 200");
   await page.waitForURL("**/research");
-  await page.getByText("MODE SIMULASI — Maxius Demo Penelitian Maxspeed").waitFor();
-  await page.getByRole("button",{name:"Simulasi Pengujian",exact:true}).click();
+  await page.getByText("Mode simulasi",{exact:true}).waitFor();
+  await page.getByText("Data sintetis; tidak ada koneksi marketplace asli. Hasil bukan bukti pengujian live.",{exact:true}).waitFor();
+  await page.getByRole("link",{name:"Pesanan Marketplace",exact:true}).click();
+  await page.getByRole("heading",{name:"Pesanan Marketplace",exact:true}).waitFor();
+  const previousOrder = await page.getByRole("row").nth(1).count() ? await page.getByRole("row").nth(1).innerText() : "";
+  await page.getByLabel("Platform pesanan simulasi").selectOption("TIKTOK_SHOP");
+  await page.getByRole("button",{name:"Buat pesanan simulasi",exact:true}).click();
+  await page.getByText("Hasil U03: PASS",{exact:true}).waitFor();
+  await page.waitForFunction(previous=>{const row=document.querySelector("tbody tr"); return Boolean(row && row.textContent?.includes("TikTok Shop") && (row as HTMLElement).innerText !== previous);},previousOrder);
+  assert.match(await page.getByRole("row").nth(1).innerText(),/TikTok Shop/);
+  await page.getByRole("link",{name:"Simulasi Pengujian",exact:true}).click();
   await page.getByRole("button",{name:"Jalankan skenario",exact:true}).click();
   await page.getByText("Hasil U01: PASS",{exact:true}).waitFor();
   const download=page.waitForEvent("download");
   await page.getByRole("button",{name:"Ekspor CSV",exact:true}).click();
   assert.equal((await download).suggestedFilename(),"maxius-bukti-simulasi.csv");
   assert.equal((await page.request.post(base+"/api/auth/shopee/refresh")).status(),403);
-  await page.getByRole("button",{name:"Hasil Evaluasi Penelitian",exact:true}).click();
+  await page.getByRole("link",{name:"Hasil Evaluasi Penelitian",exact:true}).click();
   await page.screenshot({path:"research-demo-ci.png",fullPage:true});
 } finally {await browser.close();}
