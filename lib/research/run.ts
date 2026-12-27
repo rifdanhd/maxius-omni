@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
 import { assertResearchDatabase, RESEARCH_BUSINESS_ID } from "./config";
-import { type Evidence, type ScenarioId } from "./scenarios";
+import { type Evidence, type ScenarioId, type ResearchMetrics } from "./scenarios";
 import { deductStockForOrder, recordManualStockMovement, restoreStockForCanceledOrder, STOCK_REASONS } from "@/lib/services/central-stock.service";
-import { enqueueSyncJobs, processDueSyncJobs, retrySingleSyncJob, type SyncJobPusher } from "@/lib/services/sync-job.service";
+import { processDueSyncJobs, retrySingleSyncJob, type SyncJobPusher } from "@/lib/services/sync-job.service";
+import { drainStockOutbox } from "@/lib/services/stock-outbox.service";
 import { effectiveStock } from "@/lib/services/stock-level.policy";
 
 export async function runResearchScenario(scenario: ScenarioId, userId: string, count: 5 | 10 = 5, platform = "SHOPEE"): Promise<Evidence> {
@@ -33,13 +34,16 @@ export async function runResearchScenario(scenario: ScenarioId, userId: string, 
         return oid;
       };
       let pass = false;
+      const metrics: ResearchMetrics = { ledgerDifference: 0, duplicateMutations: 0, negativeMutations: 0 };
       if (scenario === "U01") {
         const mappings = await prisma.productMapping.findMany({ where: { variantId } });
         evidence.input = "Dua akun, Shopee seller SKU kosong, TikTok SKU internal";
         evidence.expected = "Dua mapping valid ke satu varian dan seller SKU Shopee tetap kosong";
         evidence.actual = JSON.stringify(mappings.map(m => ({ id: m.id, accountId: m.accountId, sellerSku: m.sellerSku, variantId: m.variantId })));
         evidence.references.push(...mappings.map(m => m.id));
-        pass = mappings.length === 2 && mappings.some(m => m.sellerSku === null);
+        metrics.mappingTested = 2;
+        metrics.mappingCorrect = mappings.filter(m => m.variantId === variantId && ((m.accountId === accountIds[0] && m.sellerSku === null) || (m.accountId === accountIds[1] && m.sellerSku === "TEST-" + id))).length;
+        pass = mappings.length === 2 && metrics.mappingCorrect === 2;
       } else if (scenario === "U02") {
         evidence.input = "+10 unit, request id unik";
         evidence.expected = "Saldo 250, satu mutasi +10";
@@ -69,7 +73,12 @@ export async function runResearchScenario(scenario: ScenarioId, userId: string, 
         evidence.input = "Worker SyncJob + adapter mock database, dua kanal";
         evidence.expected = scenario === "U12" ? "Pengiriman berhasil namun readback tidak cocok" : scenario === "U10" ? "Timeout tercatat, retry pulih" : scenario === "U11" ? "Retry menggunakan stok terbaru" : scenario === "U14" ? "Job PROCESSING usang dipulihkan" : "Mock dikirim dan readback cocok";
         const mappings = await prisma.productMapping.findMany({ where: { variantId } });
-        await enqueueSyncJobs(variantId, mappings.map(m => ({ accountId: m.accountId, channelSku: m.channelSku })), initial);
+        metrics.diffBefore = mappings.reduce((sum,m) => sum + Math.abs((m.platformStock ?? 0) - initial), 0);
+        const movement = await recordManualStockMovement({ variantId, direction: "IN", qty: 1, reasonLabel: "Pemicu outbox simulasi", requestId: id + "-outbox", userId });
+        if (!movement.ok) throw new Error("Mutasi pemicu gagal");
+        let commitObservedAt = Date.now();
+        metrics.outboxEvents = await drainStockOutbox(100, RESEARCH_BUSINESS_ID, variantId);
+        if (!metrics.outboxEvents) throw new Error("Outbox tidak menghasilkan event");
         const pusher: SyncJobPusher = async job => {
           const v = await fresh();
           if (scenario !== "U12") await prisma.productMapping.update({ where: { accountId_channelSku: { accountId: job.accountId, channelSku: job.channelSku } }, data: { platformStock: effectiveStock(v.stock, v.safetyStock) } });
@@ -79,7 +88,7 @@ export async function runResearchScenario(scenario: ScenarioId, userId: string, 
         let first: unknown = null;
         if (scenario === "U10" || scenario === "U11") {
           first = await processDueSyncJobs({ ...opts, pusher: async () => { throw new Error("Timeout mock"); } });
-          if (scenario === "U11") await recordManualStockMovement({ variantId, direction: "IN", qty: 10, reasonLabel: "Stok berubah sebelum retry", requestId: id, userId });
+          if (scenario === "U11") { const m = await recordManualStockMovement({ variantId, direction: "IN", qty: 10, reasonLabel: "Stok berubah sebelum retry", requestId: id, userId }); if (!m.ok) throw new Error("Mutasi sebelum retry gagal"); commitObservedAt = Date.now(); }
           const jobs = await prisma.syncJob.findMany({ where: { variantId, status: { in: ["PENDING", "FAILED"] } } });
           for (const job of jobs) await retrySingleSyncJob(job.id, { pusher, businessId: RESEARCH_BUSINESS_ID });
         } else {
@@ -93,6 +102,10 @@ export async function runResearchScenario(scenario: ScenarioId, userId: string, 
         const target = effectiveStock((await fresh()).stock, (await fresh()).safetyStock);
         const verified = after.filter(m => m.platformStock === target).length;
         const sent = jobs.filter(j => j.status === "SUCCESS").length;
+        metrics.diffAfter = after.reduce((sum,m) => sum + Math.abs((m.platformStock ?? 0) - target), 0);
+        metrics.validPairs = after.length; metrics.consistentPairs = verified; metrics.sent = sent; metrics.verified = after.filter(m => m.platformStock === target && jobs.some(j => j.accountId === m.accountId && j.channelSku === m.channelSku && j.status === "SUCCESS")).length;
+        if (metrics.verified === after.length) metrics.consistencyMs = Date.now() - commitObservedAt;
+        if (scenario === "U10" || scenario === "U11") { metrics.recoveryFailed = first && typeof first === "object" && "pendingRetry" in first ? Number(first.pendingRetry) : 0; metrics.recoverySucceeded = Math.min(metrics.recoveryFailed, metrics.verified); }
         evidence.references.push(...jobs.map(j => j.id));
         evidence.actual = JSON.stringify({ first, sent, verified, target, readback: after.map(m => ({ accountId: m.accountId, stock: m.platformStock })), jobs: jobs.map(j => ({ id: j.id, status: j.status, retryCount: j.retryCount })) });
         pass = sent === 2 && (scenario === "U12" ? verified === 0 : verified === 2);
@@ -102,7 +115,12 @@ export async function runResearchScenario(scenario: ScenarioId, userId: string, 
       evidence.final = (await fresh()).stock;
       const ledger = await prisma.stockLedger.findMany({ where: { variantId }, orderBy: { createdAt: "asc" } });
       evidence.references.push(variantId, ...ledger.map(l => l.id));
-      const reconciled = initial + ledger.reduce((sum, l) => sum + l.changeQty, 0) === evidence.final;
+      metrics.ledgerDifference = Math.abs(initial + ledger.reduce((sum, l) => sum + l.changeQty, 0) - evidence.final);
+      metrics.negativeMutations = ledger.filter(l => l.stockAfter < 0).length;
+      const eventKeys = ledger.filter(l => l.referenceId !== null).map(l => l.reason + ":" + l.referenceId);
+      metrics.duplicateMutations = eventKeys.length - new Set(eventKeys).size;
+      evidence.metrics = metrics;
+      const reconciled = metrics.ledgerDifference === 0 && metrics.negativeMutations === 0 && metrics.duplicateMutations === 0;
       evidence.status = pass && reconciled ? (["U06","U07","U11","U14"].includes(scenario) ? "PARTIAL" : "PASS") : "FAIL";
       if (evidence.status === "PARTIAL") evidence.actual += " | Jalur service/mock diuji; webhook HTTP, pusher produksi atau proses worker nyata belum diuji.";
       if (!reconciled) evidence.actual += " | Saldo ledger tidak cocok.";

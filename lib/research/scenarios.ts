@@ -15,8 +15,15 @@ export const scenarios = [
   ["U14", "Worker berhenti dan pulih"],
 ] as const;
 export type ScenarioId = typeof scenarios[number][0];
+export type ResearchMetrics = {
+  ledgerDifference: number; duplicateMutations: number; negativeMutations: number;
+  mappingCorrect?: number; mappingTested?: number;
+  diffBefore?: number; diffAfter?: number; validPairs?: number; consistentPairs?: number;
+  sent?: number; verified?: number; recoveryFailed?: number; recoverySucceeded?: number;
+  consistencyMs?: number; outboxEvents?: number;
+};
 export type Evidence = {
   id: string; scenario: ScenarioId; status: "PASS" | "FAIL" | "PARTIAL" | "NOT_TESTED";
   kind: "simulasi"; input: string; initial: number; expected: string; actual: string;
-  final: number | null; durationMs: number; references: string[]; timestamp: string;
+  final: number | null; durationMs: number; references: string[]; timestamp: string; metrics?: ResearchMetrics;
 };

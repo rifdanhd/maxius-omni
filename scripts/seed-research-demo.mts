@@ -26,7 +26,7 @@ try {
         const variantId = id + "-" + size;
         const sku = "MAX-KK-" + color + "-" + size;
         const stock = i === 0 && size === "M" ? 240 : 60;
-        await tx.productVariant.upsert({ where: { id: variantId }, create: { id: variantId, sku, name: color + ", " + size, stock, masterProductId: id }, update: {} });
+        await tx.productVariant.upsert({ where: { id: variantId }, create: { id: variantId, sku, name: color + ", " + size, stock, safetyStock: i===0 && size==="M" ? 0 : 5, masterProductId: id }, update: {} });
         for (const [j, platform] of ["SHOPEE", "TIKTOK_SHOP"].entries()) for (let k = 0; k < 4; k++) {
           const accountId = "research-" + platform + "-" + k;
           const productId = String(100000 + i * 100 + k);

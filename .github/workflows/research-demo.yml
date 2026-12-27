@@ -48,3 +48,22 @@ jobs:
       - run: npx eslint lib/research app/api/research 'app/(dashboard)/research' scripts/seed-research-demo.mts scripts/test-research-demo.mts
       - run: npx tsx scripts/test-research-demo.mts
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Verify research UI
+        run: |
+          npm run start > /tmp/research-next.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/login >/dev/null; then break; fi
+            sleep 1
+          done
+          npx tsx scripts/test-research-browser.mts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: research-evidence
+          path: |
+            research-evidence-ci.json
+            research-demo-ci.png
+          if-no-files-found: ignore
