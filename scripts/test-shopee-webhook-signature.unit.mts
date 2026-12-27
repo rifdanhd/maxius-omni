@@ -8,7 +8,7 @@
  *  T4 kunci salah → ditolak.
  *  T5 authorization header kosong → ditolak.
  *  T6 format signature tidak valid → ditolak.
- *  T7 URL candidate dengan host/proto proxy (http/https, www, trailing slash) cocok.
+ *  T7 WEBHOOK_URL candidate dengan host/proto proxy (http/https, www, trailing slash) cocok.
  *
  * Jalankan: npx tsx scripts/test-shopee-webhook-signature.unit.mts
  */
@@ -34,8 +34,8 @@ let passed = 0;
 function ok(name: string, fn: () => void) { fn(); passed += 1; console.log(`  ✓ ${name}`); }
 
 await ok("T1 signature positif (url|rawBody) diterima", () => {
-  const sig = hmac(`${URL}|${RAW}`);
-  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
+  const sig = hmac(`${WEBHOOK_URL}|${RAW}`);
+  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [WEBHOOK_URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
 });
 
 await ok("T2 signature positif (hanya rawBody) diterima", () => {
@@ -44,17 +44,17 @@ await ok("T2 signature positif (hanya rawBody) diterima", () => {
 });
 
 await ok("T3 body di-tampar → ditolak", () => {
-  const sig = hmac(`${URL}|${RAW}`);
-  assert.equal(verifyPushSignature(RAW.replace("SHIPPED", "CANCELLED"), `sha256=${sig}`, [URL], { partnerId: "123", partnerKey: PARTNER_KEY }), false);
+  const sig = hmac(`${WEBHOOK_URL}|${RAW}`);
+  assert.equal(verifyPushSignature(RAW.replace("SHIPPED", "CANCELLED"), `sha256=${sig}`, [WEBHOOK_URL], { partnerId: "123", partnerKey: PARTNER_KEY }), false);
 });
 
 await ok("T4 kunci salah → ditolak", () => {
-  const sig = hmac(`${URL}|${RAW}`);
-  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [URL], { partnerId: "123", partnerKey: "wrong_key" }), false);
+  const sig = hmac(`${WEBHOOK_URL}|${RAW}`);
+  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [WEBHOOK_URL], { partnerId: "123", partnerKey: "wrong_key" }), false);
 });
 
 await ok("T5 authorization kosong → ditolak", () => {
-  assert.equal(verifyPushSignature(RAW, null, [URL], { partnerId: "123", partnerKey: PARTNER_KEY }), false);
+  assert.equal(verifyPushSignature(RAW, null, [WEBHOOK_URL], { partnerId: "123", partnerKey: PARTNER_KEY }), false);
 });
 
 await ok("T6 format signature tidak valid → ditolak", () => {
@@ -63,25 +63,25 @@ await ok("T6 format signature tidak valid → ditolak", () => {
   assert.equal(isPushSignatureFormatValid(""), false);
 });
 
-await ok("T7 URL candidate host/proto proxy cocok", () => {
+await ok("T7 WEBHOOK_URL candidate host/proto proxy cocok", () => {
   const sig = hmac(`http://maxius.id/api/webhooks/shopee|${RAW}`);
   // http variant harus cocok meski req.url https
-  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
-  const variants = pushUrlVariants(URL);
-  assert.ok(variants.includes(URL));
-  assert.ok(variants.includes(`${URL}/`));
+  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [WEBHOOK_URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
+  const variants = pushUrlVariants(WEBHOOK_URL);
+  assert.ok(variants.includes(WEBHOOK_URL));
+  assert.ok(variants.includes(`${WEBHOOK_URL}/`));
   assert.ok(variants.includes(`http://maxius.id/api/webhooks/shopee`));
 });
 
 await ok("T8 shopeePushUrlCandidates menyertakan forwarded host/proto", () => {
-  const cands = shopeePushUrlCandidates({ url: URL, headers: new Headers({ "x-forwarded-host": "maxius.id", "x-forwarded-proto": "https" }) });
+  const cands = shopeePushUrlCandidates({ url: WEBHOOK_URL, headers: new Headers({ "x-forwarded-host": "maxius.id", "x-forwarded-proto": "https" }) });
   assert.ok(cands.includes("https://maxius.id/api/webhooks/shopee"));
 });
 
 await ok("T9 duplikat signature (bila dikirim ulang) masih diverifikasi ulang — route sisi handleShopeeOrderUpdate yang dedup", () => {
-  const sig = hmac(`${URL}|${RAW}`);
-  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
-  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
+  const sig = hmac(`${WEBHOOK_URL}|${RAW}`);
+  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [WEBHOOK_URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
+  assert.equal(verifyPushSignature(RAW, `sha256=${sig}`, [WEBHOOK_URL], { partnerId: "123", partnerKey: PARTNER_KEY }), true);
 });
 
 console.log(`\nPASS: ${passed} test (shopee-webhook-signature).`);
@@ -91,7 +91,7 @@ const originalFetch = globalThis.fetch;
 try {
   for (const nested of [false, true]) {
     globalThis.fetch = async (input) => {
-      assert.equal(new URL(String(input)).pathname, "/api/v2/shop/get_shop_info");
+      assert.equal(new globalThis.URL(String(input)).pathname, "/api/v2/shop/get_shop_info");
       const data = { shop_id: 12345, shop_name: "Fixture Shop" };
       return Response.json(nested ? { response: data } : data);
     };
