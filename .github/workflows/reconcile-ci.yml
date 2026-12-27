@@ -90,9 +90,32 @@ jobs:
       - name: Production dependency audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm audit --omit=dev --audit-level=high
-      - name: Docker runtime image validation (local only)
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+  publish:
+    name: Build and publish Dokploy image
+    needs: verify
+    if: github.ref == 'refs/heads/fix/reconcile-vps-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build and validate Docker runtime image
         run: |
-          docker build --target runtime -t maxius-ci:local .
-          test "$(docker image inspect maxius-ci:local --format '{{.Config.User}}')" = node
-          docker run --rm --entrypoint node maxius-ci:local --version
+          set -euo pipefail
+          image="ghcr.io/rifdanhd/maxius-omni:${GITHUB_SHA}"
+          docker build --target runtime -t "$image" .
+          test "$(docker image inspect "$image" --format '{{.Config.User}}')" = node
+          docker run --rm --entrypoint node "$image" --version
+      - name: Publish commit-tagged image to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker push "ghcr.io/rifdanhd/maxius-omni:${GITHUB_SHA}"
+          printf 'Image: ghcr.io/rifdanhd/maxius-omni:%s\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
