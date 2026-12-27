@@ -45,6 +45,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Generate isolated CI credentials
+        run: |
+          jwt="$(openssl rand -base64 48)"
+          pii="$(openssl rand -hex 32)"
+          echo "::add-mask::$jwt"
+          echo "::add-mask::$pii"
+          printf "JWT_SECRET=%s\nPII_ENC_KEY=%s\n" "$jwt" "$pii" >> "$GITHUB_ENV"
       - name: Install
         id: install
         run: npm ci
