@@ -38,14 +38,17 @@ jobs:
           cache: npm
       - name: Disposable CI keys
         run: |
-          echo "JWT_SECRET=$(openssl rand -hex 48)" >> "$GITHUB_ENV"
-          echo "PII_ENC_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-          echo "RESEARCH_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          for key in JWT_SECRET PII_ENC_KEY RESEARCH_ADMIN_PASSWORD; do
+            case "$key" in PII_ENC_KEY) bytes=32;; JWT_SECRET) bytes=48;; *) bytes=24;; esac
+            value=$(openssl rand -hex "$bytes")
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
       - run: npm ci
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/seed-research-demo.mts
       - run: npx tsc --noEmit
-      - run: npx eslint lib/research app/api/research 'app/(dashboard)/research' scripts/seed-research-demo.mts scripts/test-research-demo.mts
+      - run: npx eslint lib/research app/api/research 'app/(dashboard)/research' scripts/seed-research-demo.mts scripts/test-research-demo.mts scripts/test-research-browser.mts
       - run: npx tsx scripts/test-research-demo.mts
       - run: npm run build
       - run: npx playwright install --with-deps chromium

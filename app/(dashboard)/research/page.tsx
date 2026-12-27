@@ -22,7 +22,15 @@ function Table({ headers, rows }: { headers: string[]; rows: React.ReactNode[][]
 export default function ResearchPage() {
   const [data,setData]=useState<Data|null>(null), [tab,setTab]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[variant,setVariant]=useState("research-product-0-M"),[qty,setQty]=useState(10),[direction,setDirection]=useState("IN"),[mapping,setMapping]=useState(""),[scenario,setScenario]=useState<ScenarioId>("U01"),[count,setCount]=useState(5),[platform,setPlatform]=useState("SHOPEE");
   const load=useCallback(async()=>{try{const r=await authFetch("/api/research");if(!r.ok)throw new Error("Akses / dataset demo belum siap.");setData(await r.json());}catch(e){setMessage(e instanceof Error?e.message:"Gagal memuat.");}},[]);
-  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{
+    let active=true;
+    authFetch("/api/research").then(async r=>{
+      if(!r.ok) throw new Error("Akses / dataset demo belum siap.");
+      const result=await r.json();
+      if(active)setData(result);
+    }).catch(e=>{if(active)setMessage(e instanceof Error?e.message:"Gagal memuat.");});
+    return ()=>{active=false;};
+  },[]);
   async function act(body:Record<string,unknown>){setBusy(true);setMessage("");try{const r=await authFetch("/api/research",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error??d.reason??"Operasi gagal");setMessage(d.status?"Hasil "+d.scenario+": "+d.status:"Operasi demo berhasil.");await load();}catch(e){setMessage(e instanceof Error?e.message:"Operasi gagal.");}finally{setBusy(false);}}
   if(!data)return <div className="p-6">{message||"Memuat data penelitian..."}</div>;
   const name=(id:string)=>data.accounts.find(a=>a.id===id)?.label??id;
