@@ -45,7 +45,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx tsc --noEmit --incremental false
       - name: Production build
-        run: npm run build
+        run: |
+          export JWT_SECRET="$(openssl rand -base64 48)"
+          echo "::add-mask::$JWT_SECRET"
+          npm run build
       - name: Save candidate manifests for review
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v5
