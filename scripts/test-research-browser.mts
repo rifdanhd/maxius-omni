@@ -13,6 +13,12 @@ try {
   await page.waitForURL("**/research");
   await page.getByText("Demo penelitian",{exact:true}).waitFor();
   await page.getByText("Data sintetis; tidak ada koneksi marketplace asli. Hasil bukan bukti pengujian live.",{exact:true}).waitFor();
+  await page.getByRole("link",{name:/Stok gudang/}).waitFor();
+  await page.getByRole("link",{name:"Persediaan",exact:true}).click();
+  await page.getByRole("heading",{name:"Persediaan",exact:true}).waitFor();
+  await page.getByRole("button",{name:/^Habis/}).last().click();
+  assert.equal(await page.getByRole("button",{name:/^Habis/}).last().getAttribute("aria-pressed"),"true");
+  await page.getByRole("button",{name:/^Semua/}).last().click();
   await page.getByRole("link",{name:"Pesanan Marketplace",exact:true}).click();
   await page.getByRole("heading",{name:"Pesanan Marketplace",exact:true}).waitFor();
   const previousOrder = await page.getByRole("row").nth(1).count() ? await page.getByRole("row").nth(1).innerText() : "";
@@ -21,6 +27,9 @@ try {
   await page.getByText("Hasil U03: PASS",{exact:true}).waitFor();
   await page.waitForFunction(previous=>{const row=document.querySelector("tbody tr"); return Boolean(row && row.textContent?.includes("TikTok Shop") && (row as HTMLElement).innerText !== previous);},previousOrder);
   assert.match(await page.getByRole("row").nth(1).innerText(),/TikTok Shop/);
+  await page.getByLabel("Marketplace",{exact:true}).selectOption("TIKTOK_SHOP");
+  assert.match(await page.getByRole("row").nth(1).innerText(),/TikTok Shop/);
+  await page.getByLabel("Marketplace",{exact:true}).selectOption("ALL");
   await page.getByRole("button",{name:"Kirim pesanan simulasi",exact:true}).click();
   await page.getByText("Pesanan: 1 dialokasikan, 0 ditolak lokal, 0 duplikat, 0 gagal teknis.",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Ulangi webhook alokasi",exact:true}).click();

@@ -37,16 +37,16 @@ function ResearchNav() {
   const { setOpenMobile } = useSidebar();
   return <>{researchGroups.map(group => (
     <SidebarGroup key={group}>
-      <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-wider">{group}</SidebarGroupLabel>
+      <SidebarGroupLabel >{group}</SidebarGroupLabel>
       <SidebarMenu>
         {researchSections.map((section, index) => ({ section, index })).filter(({section}) => section.group === group && section.id !== "penyesuaian").map(({section, index}) => {
           const active = pathname === "/research" && selected === index;
           return <SidebarMenuItem key={section.id}>
-            <SidebarMenuButton asChild isActive={active} tooltip={section.title} className="h-auto min-h-9 py-2 data-[active=true]:bg-sidebar-primary data-[active=true]:text-sidebar-primary-foreground [&>span:last-child]:whitespace-normal [&>span:last-child]:text-clip">
+            <SidebarMenuButton asChild isActive={active} tooltip={section.title} className="h-auto min-h-8 py-1.5 [&>span:last-child]:whitespace-normal [&>span:last-child]:text-clip">
               {/* Native fragment navigation keeps back/forward working without remounting the demo. */}
               <a href={(pathname === "/research" ? "" : "/research") + "#" + section.id}
                 aria-current={active ? "page" : undefined} onClick={() => setOpenMobile(false)}>
-                <section.icon className="shrink-0" /><span className="whitespace-normal text-[13px] leading-snug">{section.title}</span>
+                <section.icon className="shrink-0" /><span className="whitespace-normal leading-snug">{section.title}</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>;
@@ -117,9 +117,9 @@ export function AppSidebar() {
   }));
 
   return (
-    <Sidebar collapsible={collapsible} variant={variant} className={researchDemo ? "[--sidebar:#191c23] [--sidebar-foreground:#eef1f5] [--sidebar-primary:#343d4c] [--sidebar-primary-foreground:#ffffff] [--sidebar-accent:#2b313b] [--sidebar-accent-foreground:#eef1f5] [--sidebar-border:#353b46] [--sidebar-ring:#94a3b8] text-sidebar-foreground" : undefined}>
+    <Sidebar collapsible={collapsible} variant={variant}>
       <SidebarHeader>
-        {researchDemo ? <div className="flex min-h-12 items-center gap-3 overflow-hidden px-2 py-2 group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0"> <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white"><MaxiusMark className="size-6" /></div><div className="min-w-0 group-data-[collapsible=icon]:hidden"><p className="truncate text-sm font-semibold tracking-tight">MAXIUS</p><p className="truncate text-xs text-sidebar-foreground/70">Research Edition</p></div></div> : <TeamSwitcher teams={sidebarData.teams} />}
+        {researchDemo ? <div className="flex min-h-12 items-center gap-2 overflow-hidden rounded-md px-2 py-2 group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0"> <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent"><MaxiusMark className="size-6 dark:invert" /></div><div className="min-w-0 group-data-[collapsible=icon]:hidden"><p className="truncate text-sm font-semibold tracking-tight">Maxius</p><p className="truncate text-xs text-sidebar-foreground/70">Platform · Simulasi</p></div></div> : <TeamSwitcher teams={sidebarData.teams} />}
       </SidebarHeader>
       <SidebarContent>
         {researchDemo ? <ResearchNav /> : navGroups.map((props) => (

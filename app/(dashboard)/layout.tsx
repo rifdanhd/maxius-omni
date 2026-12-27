@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
+import { researchSections, useResearchTab } from "@/lib/research/navigation";
 import { Header } from "@/components/layout/header";
 import { useAuthStore } from "@/stores/auth-store";
 import { ThemeSwitch } from "@/components/theme-switch";
@@ -55,6 +56,11 @@ function getPageTitle(pathname: string): string {
   return "Maxius";
 }
 
+function ResearchHeaderTitle() {
+  const tab = useResearchTab();
+  return <>{researchSections[tab].title}</>;
+}
+
 export default function DashboardLayout({
   children,
 }: {
@@ -94,7 +100,7 @@ export default function DashboardLayout({
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden min-w-0">
         <Header>
           <div className="flex-1 flex items-center min-w-0">
-            <span className="text-sm font-semibold text-foreground truncate">{pageTitle}</span>
+            <span className="text-sm font-semibold text-foreground truncate">{pathname === "/research" && process.env.NEXT_PUBLIC_RESEARCH_DEMO === "1" ? <ResearchHeaderTitle /> : pageTitle}</span>
           </div>
           <div className="flex items-center gap-1 sm:gap-2 md:gap-3 shrink-0">
             {process.env.NEXT_PUBLIC_RESEARCH_DEMO !== '1' && <><NotificationBell /><Search /></>}
