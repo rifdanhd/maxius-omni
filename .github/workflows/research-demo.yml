@@ -46,6 +46,8 @@ jobs:
             echo "$key=$value" >> "$GITHUB_ENV"
           done
       - run: npm ci
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=high
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/seed-research-demo.mts
       - run: npx tsc --noEmit
@@ -71,3 +73,55 @@ jobs:
             research-evidence-ci.json
             research-demo-ci.png
           if-no-files-found: ignore
+  publish:
+    name: Build, test and publish research image
+    needs: verify
+    if: github.ref == 'refs/heads/feat/demo-skripsi-maxspeed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RESEARCH_IMAGE: ghcr.io/rifdanhd/maxius-omni-demo:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build research runtime
+        run: |
+          docker build -f Dockerfile.research --target runtime --label org.opencontainers.image.source=https://github.com/rifdanhd/maxius-omni -t "$RESEARCH_IMAGE" .
+          test "$(docker image inspect "$RESEARCH_IMAGE" --format '{{.Config.User}}')" = node
+          docker run --rm --entrypoint node "$RESEARCH_IMAGE" --version
+      - name: Test isolated staging compose with disposable data
+        run: |
+          set -euo pipefail
+          for key in JWT_SECRET PII_ENC_KEY RESEARCH_DB_PASSWORD RESEARCH_POSTGRES_PASSWORD RESEARCH_ADMIN_PASSWORD; do
+            if [ "$key" = PII_ENC_KEY ]; then bytes=32; else bytes=48; fi
+            value=$(openssl rand -hex "$bytes")
+            echo "::add-mask::$value"
+            export "$key=$value"
+          done
+          compose() { docker compose -p maxius-research-ci -f compose.research.staging.yml "$@"; }
+          trap 'compose down >/dev/null 2>&1 || true' EXIT
+          compose config --quiet
+          compose up -d --no-build
+          test "$(docker network inspect maxius-research-ci_research-private --format '{{.Internal}}')" = true
+          for service in app db; do
+            test "$(docker inspect "$(compose ps -q "$service")" --format '{{len .NetworkSettings.Networks}}')" = 1
+          done
+          for i in $(seq 1 60); do
+            if compose exec -T gateway wget -q -O /dev/null http://127.0.0.1:8080/login; then exit 0; fi
+            sleep 2
+          done
+          compose ps
+          exit 1
+      - name: Publish research image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          docker push "$RESEARCH_IMAGE"
+          printf 'Research image: %s\n' "$RESEARCH_IMAGE" >> "$GITHUB_STEP_SUMMARY"
