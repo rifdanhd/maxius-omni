@@ -24,7 +24,7 @@ import {
 
 const PARTNER_KEY = "partner_key_test_1234567890";
 const RAW = JSON.stringify({ code: 3, shop_id: 1001, data: { order_sn: "SHP-001", order_status: "SHIPPED" } });
-const URL = "https://maxius.id/api/webhooks/shopee";
+const WEBHOOK_URL = "https://maxius.id/api/webhooks/shopee";
 
 function hmac(base: string): string {
   return crypto.createHmac("sha256", PARTNER_KEY).update(base).digest("hex");
