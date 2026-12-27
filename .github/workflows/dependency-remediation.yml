@@ -18,26 +18,23 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Baseline audit
+        run: npm audit --omit=dev --audit-level=high || test "$?" = 1
       - name: Resolve compatible security updates
         run: |
-          npm pkg set dependencies.next=16.5.3 devDependencies.eslint-config-next=16.5.3
-          # Prefer a coherent upstream Cheerio release over incompatible individual overrides.
-          npm pkg set "dependencies.cheerio=$(npm view cheerio version)"
-          npm view cheerio dependencies --json
-          npm view cheerio-select versions --json
-          npm view css-select versions --json
+          npm audit fix || test "$?" = 1
+          npm install next@16 eslint-config-next@16 --save-exact
+          npm install exceljs@latest
+          npm pkg delete dependencies.cheerio
           npm pkg set "overrides.exceljs.unzipper=>0.12.4"
-          npm install --package-lock-only --ignore-scripts --no-audit
-          npm audit fix --package-lock-only --ignore-scripts || true
+          npm install 'parse5@>8.1.0' --save-exact
+          npm audit fix || test "$?" = 1
           npm ci
-      - name: Inspect resolved dependency graph
-        run: npm ls cheerio cheerio-select css-select domutils css-what parse5 unzipper --all
       - name: Audit remaining vulnerabilities
         run: npm audit --omit=dev --audit-level=high
-      - name: Cheerio compatibility smoke test
-        if: ${{ !cancelled() }}
+      - name: HTML parser smoke test
         run: |
-          node --input-type=module -e 'import * as cheerio from "cheerio"; import assert from "node:assert/strict"; const $ = cheerio.load("<main><p>MAXIUS</p></main>"); assert.equal($("main > p").text(), "MAXIUS");'
+          node --input-type=module -e 'import {parse} from "parse5"; import assert from "node:assert/strict"; const d=parse("<title>MAXIUS</title>"); assert.equal(d.childNodes[0].tagName,"html");'
       - name: ExcelJS compatibility smoke test
         if: ${{ !cancelled() }}
         run: |
@@ -45,6 +42,8 @@ jobs:
       - name: TypeScript
         if: ${{ !cancelled() }}
         run: npx tsc --noEmit --incremental false
+      - name: Production build
+        run: npm run build
       - name: Save candidate manifests for review
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v5
