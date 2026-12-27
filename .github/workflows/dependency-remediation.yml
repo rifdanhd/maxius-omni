@@ -48,6 +48,8 @@ jobs:
         run: |
           export JWT_SECRET="$(openssl rand -base64 48)"
           echo "::add-mask::$JWT_SECRET"
+          export PII_ENC_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$PII_ENC_KEY"
           npm run build
       - name: Persist verified manifests to repair branch only
         if: ${{ success() }}
