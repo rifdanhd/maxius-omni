@@ -1,4 +1,6 @@
 import { PrismaClient } from "@prisma/client";
+import { RESEARCH_MODE, assertResearchDatabase } from "@/lib/research/config";
+if (RESEARCH_MODE) assertResearchDatabase();
 
 // Singleton pattern — WAJIB di Next.js agar tidak terjadi "too many connections"
 // di development mode (hot reload membuat module di-re-import berkali-kali).

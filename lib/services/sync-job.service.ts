@@ -194,6 +194,7 @@ async function defaultPusher(job: {
   channelSku: string;
   newSellable: number;
 }): Promise<SyncJobPushResult> {
+  if (process.env.RESEARCH_DEMO_MODE === "1") return { success: false, error: "Pengiriman aktual dilarang dalam demo." };
   const mapping = await prisma.productMapping.findUnique({ where: { accountId_channelSku: { accountId: job.accountId, channelSku: job.channelSku } }, include: { account: { select: { businessId: true } }, variant: { include: { masterProduct: { select: { businessId: true } } } } } });
   const variant = mapping?.variant;
   if (!variant) return { success: false, error: "Mapping tidak tersedia." };

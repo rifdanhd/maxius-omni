@@ -28,6 +28,7 @@ type TimerGlobal = {
 };
 
 export async function registerNodeInstrumentation() {
+  if (process.env.RESEARCH_DEMO_MODE === "1") return; // research workers are invoked explicitly with a mock adapter
   const g = globalThis as TimerGlobal;
   const unref = (t: ReturnType<typeof setInterval>) => {
     (t as unknown as { unref?: () => void }).unref?.();

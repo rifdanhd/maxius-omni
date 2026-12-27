@@ -40,6 +40,7 @@ export async function isShopIdentifierDemo(identifier: {
   shopCipher?: string;
   accessToken?: string;
 }): Promise<boolean> {
+  if (process.env.RESEARCH_DEMO_MODE === "1") return true;
   if (!identifier.shopId && !identifier.shopCipher && !identifier.accessToken) return false;
 
   const orConditions = [];
@@ -61,6 +62,6 @@ export async function isShopIdentifierDemo(identifier: {
 }
 
 export function clearDemoCache() {
-  demoBusinessCache.clear;
+  demoBusinessCache.clear();
   demoAccountCache.clear();
 }

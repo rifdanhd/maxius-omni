@@ -17,6 +17,7 @@ const subscribeNoop = () => () => {};
 // Map pathname ke judul halaman yang readable
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "Dashboard",
+  "/research": "Demo Penelitian Maxspeed",
   "/orders": "Kelola Pesanan",
   "/orders/returns": "Kelola Pengembalian",
   "/products": "Produk Master",
@@ -96,8 +97,7 @@ export default function DashboardLayout({
             <span className="text-sm font-semibold text-foreground truncate">{pageTitle}</span>
           </div>
           <div className="flex items-center gap-1 sm:gap-2 md:gap-3 shrink-0">
-            <NotificationBell />
-            <Search />
+            {process.env.NEXT_PUBLIC_RESEARCH_DEMO !== '1' && <><NotificationBell /><Search /></>}
             <ThemeSwitch />
           </div>
         </Header>

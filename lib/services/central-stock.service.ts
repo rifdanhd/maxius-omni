@@ -87,8 +87,8 @@ export async function recordManualStockMovement(
   let changed = false;
 
   const result = await prisma.$transaction(async (tx) => {
-    const [variant] = await tx.$queryRaw<{ id: string; sku: string; stock: number }[]>`
-      SELECT "id", "sku", "stock" FROM "ProductVariant"
+    const [variant] = await tx.$queryRaw<{ id: string; sku: string; stock: number; safetyStock: number }[]>`
+      SELECT "id", "sku", "stock", "safetyStock" FROM "ProductVariant"
       WHERE "id" = ${params.variantId} FOR UPDATE
     `;
     if (!variant) return { ok: false, reason: "Varian tidak ditemukan." };
@@ -110,7 +110,7 @@ export async function recordManualStockMovement(
       };
     }
 
-    if (params.direction === "OUT" && variant.stock < params.qty) {
+    if (params.direction === "OUT" && variant.stock - (process.env.RESEARCH_DEMO_MODE === "1" ? variant.safetyStock : 0) < params.qty) {
       return {
         ok: false,
         reason: `Stok fisik ${variant.sku} hanya ${variant.stock}; jumlah keluar ${params.qty}.`,
@@ -210,6 +210,7 @@ export async function pushVariantStockToOthers(
   variantId: string,
   excludeAccountId: string | null
 ): Promise<void> {
+  if (process.env.RESEARCH_DEMO_MODE === "1") return; // demo dispatch only via explicit mock worker
   const variant = await prisma.productVariant.findUnique({
     where: { id: variantId },
     select: {
@@ -375,11 +376,26 @@ async function atomicDeduct(
   orderId: string
 ): Promise<{ variantId: string; changeQty: number; stockAfter: number } | null> {
   await tx.$queryRaw`SELECT set_config('maxius.stock_order_id', ${orderId}, true)`;
-  const res = await tx.productVariant.updateMany({
-    where: { id: entry.variantId, stock: { gte: entry.qty } },
-    data: { stock: { decrement: entry.qty } },
-  });
-  if (res.count === 0) return null;
+  if (process.env.RESEARCH_DEMO_MODE === "1") {
+    let applied = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const before = await tx.productVariant.findUnique({ where: { id: entry.variantId }, select: { stock: true, safetyStock: true, version: true } });
+      if (!before || before.stock - before.safetyStock < entry.qty) return null;
+      const res = await tx.productVariant.updateMany({
+        where: { id: entry.variantId, version: before.version, stock: { gte: entry.qty + before.safetyStock } },
+        data: { stock: { decrement: entry.qty } },
+      });
+      if (res.count === 1) { applied = true; break; }
+      if (entry.accountId) await tx.syncLog.create({ data: { kind: "RESEARCH_OCC_CONFLICT", direction: "in", status: "retry", accountId: entry.accountId, message: "Versi berubah; retry terbatas", payload: JSON.stringify({ orderId, variantId: entry.variantId, attempt: attempt + 1, version: before.version }) } });
+    }
+    if (!applied) throw new Error("Konflik versi: batas retry tercapai");
+  } else {
+    const res = await tx.productVariant.updateMany({
+      where: { id: entry.variantId, stock: { gte: entry.qty } },
+      data: { stock: { decrement: entry.qty } },
+    });
+    if (res.count === 0) return null;
+  }
   const after = await tx.productVariant.findUniqueOrThrow({
     where: { id: entry.variantId },
     select: { stock: true },

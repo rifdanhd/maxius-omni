@@ -22,7 +22,7 @@ export const sidebarData: SidebarData = {
       plan: 'Platform',
     },
   ],
-  navGroups: [
+  navGroups: process.env.NEXT_PUBLIC_RESEARCH_DEMO === '1' ? [{ title: 'Penelitian', items: [{ title: 'Demo Penelitian Maxspeed', url: '/research', icon: BookOpen }] }] : [
     {
       title: 'Utama',
       items: [
