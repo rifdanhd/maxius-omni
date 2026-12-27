@@ -17,6 +17,8 @@ x-app: &app
 services:
   db:
     image: postgres:16
+    cpus: "${RESEARCH_DB_CPUS:-0.5}"
+    mem_limit: "${RESEARCH_DB_MEMORY:-512m}"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${RESEARCH_POSTGRES_PASSWORD:?Set separate postgres password}
@@ -33,6 +35,8 @@ services:
     networks: [research-private]
   setup:
     <<: *app
+    cpus: "${RESEARCH_SETUP_CPUS:-0.75}"
+    mem_limit: "${RESEARCH_SETUP_MEMORY:-1g}"
     environment:
       <<: *runtime
       RESEARCH_ADMIN_PASSWORD: ${RESEARCH_ADMIN_PASSWORD:?Set long demo password}
@@ -42,12 +46,16 @@ services:
         condition: service_healthy
   app:
     <<: *app
+    cpus: "${RESEARCH_APP_CPUS:-1.0}"
+    mem_limit: "${RESEARCH_APP_MEMORY:-1g}"
     depends_on:
       setup:
         condition: service_completed_successfully
     restart: unless-stopped
   gateway:
     image: nginx:stable-alpine
+    cpus: "${RESEARCH_GATEWAY_CPUS:-0.15}"
+    mem_limit: "${RESEARCH_GATEWAY_MEMORY:-128m}"
     depends_on:
       app:
         condition: service_started

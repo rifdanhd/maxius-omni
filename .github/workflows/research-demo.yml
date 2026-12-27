@@ -83,7 +83,7 @@ jobs:
       contents: read
       packages: write
     env:
-      RESEARCH_IMAGE: ghcr.io/rifdanhd/maxius-omni-demo:${{ github.sha }}
+      RESEARCH_IMAGE: ghcr.io/rifdanhd/maxius-omni:demo-${{ github.sha }}
     steps:
       - uses: actions/checkout@v5
         with:
