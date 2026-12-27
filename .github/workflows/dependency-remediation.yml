@@ -1,0 +1,40 @@
+name: Maxius dependency remediation
+on:
+  push:
+    branches: [fix/reconcile-vps-production]
+    paths: [.github/workflows/dependency-remediation.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/fix/reconcile-vps-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Resolve compatible security updates
+        run: |
+          npm pkg set dependencies.next=16.5.3 devDependencies.eslint-config-next=16.5.3
+          npm install --package-lock-only --ignore-scripts --no-audit
+          npm audit fix --package-lock-only --ignore-scripts || true
+          npm ci
+      - name: Audit remaining vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
+      - name: TypeScript
+        if: ${{ !cancelled() }}
+        run: npx tsc --noEmit --incremental false
+      - name: Save candidate manifests for review
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-candidate
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 7
