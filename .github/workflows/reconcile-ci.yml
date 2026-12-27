@@ -80,3 +80,12 @@ jobs:
       - name: Full repository lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
+      - name: Production dependency audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm audit --omit=dev --audit-level=high
+      - name: Docker runtime image validation (local only)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker build --target runtime -t maxius-ci:local .
+          test "$(docker image inspect maxius-ci:local --format '{{.Config.User}}')" = node
+          docker run --rm --entrypoint node maxius-ci:local --version
