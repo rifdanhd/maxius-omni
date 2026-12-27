@@ -14,6 +14,13 @@ try {
   await page.getByText("Demo penelitian",{exact:true}).waitFor();
   await page.getByText("Data sintetis; tidak ada koneksi marketplace asli. Hasil bukan bukti pengujian live.",{exact:true}).waitFor();
   await page.getByRole("link",{name:/Stok gudang/}).waitFor();
+  await page.getByRole("img",{name:"Ilustrasi kaos kaki biru",exact:true}).waitFor();
+  const photoResponse=await page.request.get(base+"/research-assets/socks-demo.webp");
+  assert.equal(photoResponse.status(),200);
+  assert.match(photoResponse.headers()["content-type"]??"",/image\/webp/);
+  await page.getByRole("link",{name:"Produk dan Varian",exact:true}).click();
+  await page.getByRole("heading",{name:"Katalog produk demo",exact:true}).waitFor();
+  assert.equal(await page.getByRole("img",{name:/Ilustrasi kaos kaki/}).count(),3);
   await page.getByRole("link",{name:"Persediaan",exact:true}).click();
   await page.getByRole("heading",{name:"Persediaan",exact:true}).waitFor();
   await page.getByRole("button",{name:/^Habis/}).last().click();
