@@ -571,6 +571,52 @@ export default function OrdersPage() {
     }
   };
 
+  const runStatusRef = useRef<() => Promise<void>>(async () => { });
+
+  const handleSync = async (history?: OrderHistoryRange): Promise<boolean> => {
+    setSyncing(true);
+    setError(null);
+    try {
+      const res = await authFetch("/api/orders/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(history ? { history } : {}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? `Gagal sync (${res.status})`);
+        return false;
+      }
+      const guardErrors = (data.errors as string[] | undefined) ?? [];
+      const started = Number(data.started ?? 0);
+      const stillRunning = Number(data.stillRunning ?? 0);
+      if (started === 0 && stillRunning === 0) {
+        setError(guardErrors.join("\n") || "Belum ada toko terhubung yang dapat disinkronkan.");
+        return false;
+      }
+      if (guardErrors.length > 0 && (started > 0 || stillRunning > 0)) {
+        notify("warning", `Sebagian akun gagal disinkronkan:\n${guardErrors.join("\n")}`);
+      }
+      if (started > 0 || stillRunning > 0) {
+        setSyncProgressOpen(true);
+        bgWasActive.current = true; // alert penutup muncul saat run selesai
+        setBgActive(true);
+        void runStatusRef.current();
+      }
+      notify("info", `${history ? "Pengambilan riwayat" : "Sync pesanan"} berjalan di latar belakang${started > 0 ? ` — ${started} akun mulai menarik order` : ""}. ` +
+        `Anda bisa berpindah menu; progres tampil di halaman ini.` +
+        (stillRunning > 0 ? `\n\n${stillRunning} akun masih berjalan dari sync sebelumnya.` : "") +
+        (guardErrors.length > 0 ? `\n\nCatatan:\n- ${guardErrors.join("\n- ")}` : ""));
+      return true;
+    } catch (e) {
+      console.error(e);
+      setError("Terjadi kesalahan saat sync.");
+      return false;
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   /** Poll status background run (SyncRun): progres live + alert penutup. */
   const refreshRunStatus = async () => {
     try {
@@ -653,7 +699,6 @@ export default function OrdersPage() {
   };
 
   // Polling tiap 4 dtk (query ringan, take 10) saat bgActive aktif
-  const runStatusRef = useRef<() => Promise<void>>(async () => { });
   useEffect(() => {
     runStatusRef.current = refreshRunStatus; // closure terbaru tiap render
   });
@@ -663,49 +708,6 @@ export default function OrdersPage() {
     return () => clearInterval(t);
   }, [bgActive]);
 
-  const handleSync = async (history?: OrderHistoryRange): Promise<boolean> => {
-    setSyncing(true);
-    setError(null);
-    try {
-      const res = await authFetch("/api/orders/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(history ? { history } : {}),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? `Gagal sync (${res.status})`);
-        return false;
-      }
-      const guardErrors = (data.errors as string[] | undefined) ?? [];
-      const started = Number(data.started ?? 0);
-      const stillRunning = Number(data.stillRunning ?? 0);
-      if (started === 0 && stillRunning === 0) {
-        setError(guardErrors.join("\n") || "Belum ada toko terhubung yang dapat disinkronkan.");
-        return false;
-      }
-      if (guardErrors.length > 0 && (started > 0 || stillRunning > 0)) {
-        notify("warning", `Sebagian akun gagal disinkronkan:\n${guardErrors.join("\n")}`);
-      }
-      if (started > 0 || stillRunning > 0) {
-        setSyncProgressOpen(true);
-        bgWasActive.current = true; // alert penutup muncul saat run selesai
-        setBgActive(true);
-        void refreshRunStatus();
-      }
-      notify("info", `${history ? "Pengambilan riwayat" : "Sync pesanan"} berjalan di latar belakang${started > 0 ? ` — ${started} akun mulai menarik order` : ""}. ` +
-        `Anda bisa berpindah menu; progres tampil di halaman ini.` +
-        (stillRunning > 0 ? `\n\n${stillRunning} akun masih berjalan dari sync sebelumnya.` : "") +
-        (guardErrors.length > 0 ? `\n\nCatatan:\n- ${guardErrors.join("\n- ")}` : ""));
-      return true;
-    } catch (e) {
-      console.error(e);
-      setError("Terjadi kesalahan saat sync.");
-      return false;
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   const toggleSelect = (id: string) => {
     setSelected((prev) => {

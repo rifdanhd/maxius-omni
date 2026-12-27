@@ -130,31 +130,32 @@ export async function enqueueSyncJobs(
   newSellable: number
 ): Promise<void> {
   for (const t of targets) {
+    const where = {
+      variantId,
+      accountId: t.accountId,
+      channelSku: t.channelSku,
+      status: SYNC_JOB_STATUSES.PENDING,
+    };
     try {
-      await prisma.syncJob.create({
-        data: {
-          variantId,
-          accountId: t.accountId,
-          channelSku: t.channelSku,
-          newSellable,
-          status: SYNC_JOB_STATUSES.PENDING,
-        },
-      });
-    } catch (err) {
-      if (isDeduplicationFailure(err)) {
-        // PENDING untuk triple ini sudah ada (dibuat proses bersamaan) →
-        // update ke nilai terbaru, bukan baris baru.
-        await prisma.syncJob.updateMany({
-          where: {
-            variantId,
-            accountId: t.accountId,
-            channelSku: t.channelSku,
-            status: SYNC_JOB_STATUSES.PENDING,
-          },
-          data: { newSellable },
-        });
-        continue;
+      // Worker dapat mengambil PENDING tepat setelah konflik create.
+      // Ulangi update/create secara terbatas agar perubahan tidak langsung hilang.
+      let queued = false;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const updated = await prisma.syncJob.updateMany({ where, data: { newSellable } });
+        if (updated.count > 0) {
+          queued = true;
+          break;
+        }
+        try {
+          await prisma.syncJob.create({ data: { ...where, newSellable } });
+          queued = true;
+          break;
+        } catch (err) {
+          if (!isDeduplicationFailure(err)) throw err;
+        }
       }
+      if (!queued) throw new Error("PENDING terus berubah saat enqueue");
+    } catch (err) {
       console.error("[SyncJob] enqueue gagal:", err instanceof Error ? err.message : err);
     }
   }

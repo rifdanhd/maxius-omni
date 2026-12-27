@@ -576,7 +576,7 @@ model MasterSkuKey {
   sellerSku  String
   variantId  String?
   business   Business        @relation(fields: [businessId], references: [id])
-  variant    ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  variant    ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
   @@id([businessId, sellerSku])
   @@index([variantId])
@@ -592,7 +592,7 @@ model SkuMappingReview {
   status       String          @default("PENDING")
   createdAt    DateTime        @default(now())
   business     Business        @relation(fields: [businessId], references: [id])
-  mapping      ProductMapping? @relation(fields: [mappingId], references: [id], onDelete: SetNull)
+  mapping      ProductMapping? @relation(fields: [mappingId], references: [id], onDelete: Cascade)
 
   @@index([businessId, status])
   @@index([mappingId])

@@ -28,4 +28,5 @@ jobs:
       - name: Build aplikasi
         run: |
           export JWT_SECRET="$(openssl rand -hex 32)"
+          export PII_ENC_KEY="$(openssl rand -hex 32)"
           npm run build

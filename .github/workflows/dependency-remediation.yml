@@ -1,0 +1,62 @@
+name: Maxius dependency remediation
+on:
+  push:
+    branches: [fix/reconcile-vps-production]
+    paths: [.github/workflows/dependency-remediation.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/fix/reconcile-vps-production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Baseline audit
+        run: npm audit --omit=dev --audit-level=high || test "$?" = 1
+      - name: Resolve compatible security updates
+        run: |
+          npm audit fix || test "$?" = 1
+          npm install next@16 eslint-config-next@16 --save-exact
+          npm install exceljs@latest
+          npm pkg delete dependencies.cheerio
+          npm pkg set "overrides.exceljs.unzipper=>0.12.4"
+          npm install 'parse5@>8.1.0' --save-exact
+          npm install @aws-sdk/client-s3 --save-exact
+          npm audit fix || test "$?" = 1
+          npm ci
+          npm ls --depth=0
+      - name: Audit remaining vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
+      - name: HTML parser smoke test
+        run: |
+          node --input-type=module -e 'import {parse} from "parse5"; import assert from "node:assert/strict"; const d=parse("<title>MAXIUS</title>"); assert.equal(d.childNodes[0].tagName,"html");'
+      - name: ExcelJS compatibility smoke test
+        if: ${{ !cancelled() }}
+        run: |
+          node --input-type=module -e 'import ExcelJS from "exceljs"; import assert from "node:assert/strict"; const w = new ExcelJS.Workbook(); w.addWorksheet("Test").addRow(["SKU", 42]); const b = await w.xlsx.writeBuffer(); const r = new ExcelJS.Workbook(); await r.xlsx.load(b); assert.equal(r.getWorksheet("Test").getCell("B1").value, 42);'
+      - name: TypeScript
+        if: ${{ !cancelled() }}
+        run: npx tsc --noEmit --incremental false
+      - name: Production build
+        run: |
+          export JWT_SECRET="$(openssl rand -base64 48)"
+          echo "::add-mask::$JWT_SECRET"
+          export PII_ENC_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$PII_ENC_KEY"
+          npm run build
+      - name: Save candidate manifests for review
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: dependency-candidate
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 7

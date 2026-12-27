@@ -170,7 +170,8 @@ async function getShopApi(
   const res = await fetch(`${SHOPEE_API_BASE}${apiPath}?${qs}`, { signal: c.signal });
   const raw = await res.text();
   const data = parseShopeeEnvelope(res.status, raw, apiPath);
-  return (data.response ?? {}) as Record<string, unknown>;
+  const body = data as unknown as Record<string, unknown>;
+  return (data.response ?? (apiPath === "/api/v2/shop/get_shop_info" ? body : {})) as Record<string, unknown>;
 }
 
 export function buildAuthorizeUrl(state?: string, creds?: ShopeeCreds): string {

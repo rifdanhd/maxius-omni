@@ -1,6 +1,24 @@
 import { lockSellerSkus } from "@/lib/services/master-sku.service";
 import crypto from "node:crypto";
-import * as cheerio from "cheerio";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
+
+type HtmlElement = DefaultTreeAdapterTypes.Element;
+function htmlElements(root: DefaultTreeAdapterTypes.Node): HtmlElement[] {
+  const result: HtmlElement[] = [];
+  const pending = [root];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if ("tagName" in node) result.push(node);
+    if ("childNodes" in node) for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]);
+  }
+  return result;
+}
+function htmlAttr(node: HtmlElement, name: string): string | undefined {
+  return node.attrs.find(a => a.name === name)?.value;
+}
+function htmlText(node: HtmlElement): string {
+  return node.childNodes.map(n => "value" in n ? n.value : "").join("");
+}
 import { prisma } from "@/lib/db/prisma";
 import { getCachedInventorySettings } from "@/lib/services/inventory-settings.service";
 import { safeFetch, validateFetchUrl } from "@/lib/security/safe-fetch";
@@ -302,15 +320,15 @@ function extractJsonLdVariants(offers: Array<Record<string, unknown>> | null): C
   return vs.length >= 2 ? vs : null;
 }
 
-function parseJsonLd($: cheerio.CheerioAPI, base: URL): LayerResult {
+function parseJsonLd(elements: HtmlElement[], base: URL): LayerResult {
   const images: string[] = [];
   let title = "";
   let description = "";
   let price: number | null = null;
   let variants: CopyVariant[] | null = null;
 
-  $('script[type="application/ld+json"]').each((_, el) => {
-    const text = $(el).text();
+  elements.filter(el => el.tagName === "script" && htmlAttr(el, "type") === "application/ld+json").forEach(el => {
+    const text = htmlText(el);
     if (!text.trim()) return;
     let data: unknown;
     try {
@@ -636,10 +654,13 @@ function collectStateSkus(root: unknown): CopyVariant[] | null {
   return out.length >= 2 ? out : null;
 }
 
-function parseOgMeta($: cheerio.CheerioAPI, base: URL): LayerResult {
+function parseOgMeta(elements: HtmlElement[], base: URL): LayerResult {
   const images: string[] = [];
   const pick = (prop: string): string | null => {
-    const node = $(`meta[property="${prop}"]`).attr("content") ?? $(`meta[name="${prop}"]`).attr("content");
+    const meta = elements.filter(el => el.tagName === "meta");
+    const property = meta.find(el => htmlAttr(el, "property") === prop);
+    const name = meta.find(el => htmlAttr(el, "name") === prop);
+    const node = (property && htmlAttr(property, "content")) ?? (name && htmlAttr(name, "content"));
     return node ? cleanText(node) : null;
   };
   const ogImage = pick("og:image");
@@ -667,13 +688,14 @@ function dedupe(arr: string[]): string[] {
 
 export function parseProductHtml(html: string, finalUrl: string): CopyParseResult {
   const base = new URL(finalUrl);
-  const $ = cheerio.load(html);
+  const elements = htmlElements(parse(html));
 
-  const titleTag = cleanText($("title").first().text() ?? "", 500);
+  const titleElement = elements.find(el => el.tagName === "title");
+  const titleTag = cleanText(titleElement ? htmlText(titleElement) : "", 500);
 
-  const jsonLd = parseJsonLd($, base);
+  const jsonLd = parseJsonLd(elements, base);
   const stateResult = parseStateGlobal(extractStateScripts(html));
-  const ogMeta = parseOgMeta($, base);
+  const ogMeta = parseOgMeta(elements, base);
 
   const title =
     cleanText(firstDefined(jsonLd.title, stateResult.title) ?? ogMeta.title ?? titleTag ?? "");

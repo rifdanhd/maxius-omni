@@ -61,6 +61,6 @@ export async function isShopIdentifierDemo(identifier: {
 }
 
 export function clearDemoCache() {
-  demoBusinessCache.clear;
+  demoBusinessCache.clear();
   demoAccountCache.clear();
 }
