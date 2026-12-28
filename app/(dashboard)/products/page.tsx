@@ -1,6 +1,7 @@
 "use client";
 
 import { CatalogNav } from "@/components/inventory/catalog-nav";
+import { CentralSkuDialog } from "@/components/inventory/central-sku-dialog";
 
 import { ErrorFeedback, FormError } from "@/components/ui/feedback";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -1229,11 +1230,16 @@ export default function MasterProductsPage() {
           }}
         />
       )}
-      {skuProduct && <ExistingSkuModal product={skuProduct} close={()=>setSkuProduct(null)} saved={()=>{
-        setSkuProduct(null);
-        notify("success", "SKU pusat diperbarui.");
-        void refreshProducts();
-      }} />}
+      <CentralSkuDialog
+        open={Boolean(skuProduct)}
+        product={skuProduct}
+        onOpenChange={(open) => { if (!open) setSkuProduct(null); }}
+        onSaved={({ updated }) => {
+          setSkuProduct(null);
+          notify("success", `${updated} SKU pusat diperbarui tanpa mengubah stok atau SKU toko.`);
+          void refreshProducts();
+        }}
+      />
       {productModal !== undefined && (
         <ProductFormModal product={productModal} onClose={() => setProductModal(undefined)} onSaved={(message) => { setProductModal(undefined); notify("success", message); void refreshProducts(); }} />
       )}
@@ -1286,62 +1292,6 @@ export default function MasterProductsPage() {
 
 function ModalShell({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/40 p-4" onClick={onClose}><div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}><div className="mb-4 flex items-center justify-between"><h2 className="text-base font-bold text-foreground">{title}</h2><button onClick={onClose} title="Tutup" className="text-muted-foreground hover:text-foreground"><X size={17} /></button></div>{children}</div></div>;
-}
-
-function ExistingSkuModal({ product, close, saved }: { product: Product; close: () => void; saved: () => void }) {
-  const [base, setBase] = useState("");
-  const [skip, setSkip] = useState<Record<string,boolean>>({});
-  const [labels, setLabels] = useState<Record<string,string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [checked, setChecked] = useState(false);
-  const rows = product.variants.map(v => {
-    const attrs = Array.from(new Set((v.attributes ?? []).map(a => a.trim()).filter(Boolean)));
-    const name = v.name?.trim();
-    const suggested = attrs.length > 1 || (attrs[0] && /^\d+$/.test(attrs[0])) ? "" : attrs[0] || (name && name !== v.sku && !/^\d+$/.test(name) ? name : "");
-    const label = labels[v.id] ?? suggested;
-    const sku = [base.trim().toUpperCase(), label.trim()].join("-").replace(/[\s/,]+/g,"-").replace(/-+/g,"-");
-    return { v, label, sku, attrs };
-  });
-  const codes = rows.map(r => (skip[r.v.id] ? r.v.sku : r.sku).toUpperCase());
-  const changes = rows.filter(r => !skip[r.v.id] && r.v.sku !== r.sku).map(r => ({ id:r.v.id, old:r.v.sku, sku:r.sku }));
-  const problem = !base.trim() ? "Masukkan kode dasar."
-    : rows.filter(r=>!skip[r.v.id]).some(r => !r.label.trim() || r.sku.length > 200 || !/^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/.test(r.sku)) ? "Lengkapi atribut setiap varian dan periksa format kode."
-    : new Set(codes).size !== codes.length ? "Kode ganda. Bedakan warna, ukuran atau isi paket."
-    : changes.length > 200 ? "Maksimum 200 perubahan per produk." : "";
-  async function save() {
-    if (busy || problem || !checked || !changes.length) return;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await authFetch("/api/products/variant-skus", {
-        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({productId:product.id, changes})
-      });
-      const result = await response.json();
-      if (!response.ok || result.updated !== changes.length) throw new Error(result.error || "Periksa katalog kembali.");
-      saved();
-    } catch (e) { setError(e instanceof Error ? e.message : "Periksa koneksi."); }
-    finally { setBusy(false); }
-  }
-  return <ModalShell title="Atur SKU pusat" onClose={() => { if (!busy) close(); }}>
-    <fieldset disabled={busy} className="grid min-w-0 gap-3 text-sm">
-      <strong>{product.name}</strong>
-      <p>Periksa setiap varian. Perubahan hanya untuk kode pusat. Stok dan SKU penjual tetap.</p>
-      <label>Kode dasar SKU<input className="mt-1 w-full rounded-md border bg-background p-2" placeholder="MAX-DS" maxLength={100} value={base} onChange={e=>{setBase(e.target.value);setChecked(false);setError("");}}/></label>
-      <div className="max-h-[40vh] space-y-2 overflow-y-auto">{rows.map(({v,label,sku,attrs})=>
-        <div key={v.id} className="space-y-2 rounded-lg border p-3">
-          <strong>{v.name || v.sku}</strong>
-          {attrs.length>1 && <p className="text-amber-700">Atribut berbeda di toko. Periksa sebelum mengisi.</p>}
-          {v.mappings.map(m=><p key={m.id} className="break-all text-xs">{m.account?.platform} · {m.account?.label} · SKU penjual {m.sellerSku || "kosong"} · ID {m.channelSku}</p>)}
-          <label className="block"><input type="checkbox" checked={!!skip[v.id]} onChange={e=>{setSkip({...skip,[v.id]:e.target.checked});setChecked(false);setError("");}}/> Pertahankan {v.sku}</label>
-          <label>Warna, ukuran atau isi paket<input disabled={skip[v.id]} className="mt-1 w-full rounded-md border bg-background p-2" value={label} placeholder="Yellow / M" onChange={e=>{setLabels({...labels,[v.id]:e.target.value});setChecked(false);setError("");}}/></label>
-          <p className="break-all font-mono">{v.sku} → <b>{skip[v.id] ? v.sku : base.trim() && label.trim() ? sku : "…"}</b></p>
-        </div>)}</div>
-      {problem ? <p role="status">{problem}</p> : <label><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/> Saya sudah memeriksa {changes.length} perubahan SKU pusat.</label>}
-      {error && <FormError>{error}</FormError>}
-      <button type="button" disabled={!!problem || !checked || !changes.length || busy} className="rounded-lg bg-primary p-3 font-semibold text-primary-foreground disabled:opacity-50" onClick={()=>void save()}>Simpan SKU pusat</button>
-    </fieldset>
-  </ModalShell>;
 }
 
 function combinations(base: string, colors: string, sizes: string) {
