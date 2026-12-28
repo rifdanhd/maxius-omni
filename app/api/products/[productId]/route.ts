@@ -18,10 +18,10 @@ export const PATCH = withAuth(async (req: AuthenticatedRequest, ctx) => {
 
   const body = (await req.json().catch(() => ({}))) as {
     imageUrl?: unknown;
-    masterSku?: string | null; isActive?: unknown; name?: unknown; description?: unknown; category?: unknown; threshold?: unknown; status?: unknown;
+    isActive?: unknown; name?: unknown; description?: unknown; category?: unknown; threshold?: unknown; status?: unknown;
     variants?: unknown;
   };
-  const data: { masterSku?: string | null; imageUrl?: string | null; isActive?: boolean; name?: string; description?: string | null; category?: string | null; threshold?: number; status?: string } = {};
+  const data: { imageUrl?: string | null; isActive?: boolean; name?: string; description?: string | null; category?: string | null; threshold?: number; status?: string } = {};
   if (body.imageUrl !== undefined) {
     const imageUrl = body.imageUrl === null ? null : String(body.imageUrl).trim();
     if (imageUrl !== null && !/^https?:\/\/.+/.test(imageUrl)) {
@@ -40,10 +40,6 @@ export const PATCH = withAuth(async (req: AuthenticatedRequest, ctx) => {
       );
     }
     data.isActive = body.isActive;
-  }
-  if (body.masterSku !== undefined) {
-    data.masterSku = String(body.masterSku ?? "").trim().toUpperCase() || null;
-    if (data.masterSku && data.masterSku.length > 100) return NextResponse.json({ error: "SKU induk maksimal 100 karakter." }, { status: 400 });
   }
   if (body.name !== undefined) {
     const name = String(body.name).trim();
@@ -79,7 +75,6 @@ export const PATCH = withAuth(async (req: AuthenticatedRequest, ctx) => {
     return NextResponse.json({ error: "Produk tidak ditemukan." }, { status: 404 });
   }
 
-  try {
   const updated = await prisma.$transaction(async (tx) => {
     if (data.imageUrl !== undefined) {
       await setMasterProductImage(tx, productId, data.imageUrl);
@@ -102,14 +97,9 @@ export const PATCH = withAuth(async (req: AuthenticatedRequest, ctx) => {
     }
     return tx.masterProduct.findUniqueOrThrow({
       where: { id: productId },
-      select: { id: true, masterSku: true, name: true, description: true, category: true, threshold: true, status: true, imageUrl: true, isActive: true },
+      select: { id: true, name: true, description: true, category: true, threshold: true, status: true, imageUrl: true, isActive: true },
     });
   });
 
   return NextResponse.json({ ok: true, ...updated });
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "P2002")
-      return NextResponse.json({ error: "SKU induk sudah digunakan." }, { status: 409 });
-    throw error;
-  }
 });

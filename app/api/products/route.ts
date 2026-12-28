@@ -10,14 +10,12 @@ import { getCachedInventorySettings } from "@/lib/services/inventory-settings.se
 export const POST = withAuth(async (req: AuthenticatedRequest) => {
   const body = (await req.json().catch(() => ({}))) as {
     name?: unknown; description?: unknown; category?: unknown; imageUrl?: unknown;
-    masterSku?: string | null; threshold?: unknown; variants?: unknown;
+    threshold?: unknown; variants?: unknown;
   };
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) return NextResponse.json({ error: "Nama produk wajib diisi." }, { status: 400 });
   const variants = Array.isArray(body.variants) ? body.variants : [];
   if (variants.length === 0) return NextResponse.json({ error: "Minimal satu varian wajib diisi." }, { status: 400 });
-  const masterSku = String(body.masterSku ?? "").trim().toUpperCase() || null;
-  if (masterSku && masterSku.length > 100) return NextResponse.json({ error: "SKU induk maksimal 100 karakter." }, { status: 400 });
   try {
   const seen = new Set<string>();
   const parsed = variants.map((raw, index) => {
@@ -48,7 +46,7 @@ export const POST = withAuth(async (req: AuthenticatedRequest) => {
       });
       if (duplicate) throw new Error(`SKU ${duplicate.sku} sudah ada. Gunakan varian yang ada atau ubah kode.`);
       const product = await tx.masterProduct.create({ data: {
-        name, masterSku, businessId: req.businessId, description: String(body.description ?? "").trim() || null,
+        name, businessId: req.businessId, description: String(body.description ?? "").trim() || null,
         category: String(body.category ?? "").trim() || null, imageUrl: imageUrl || null, threshold,
         productVariant: { create: parsed },
       }, select: { id: true, name: true } });
@@ -59,7 +57,7 @@ export const POST = withAuth(async (req: AuthenticatedRequest) => {
     return NextResponse.json({ ok: true, product: created }, { status: 201 });
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2002")
-      return NextResponse.json({ error: "SKU induk atau varian sudah digunakan." }, { status: 409 });
+      return NextResponse.json({ error: "SKU varian sudah digunakan." }, { status: 409 });
     return NextResponse.json({ error: error instanceof Error ? error.message : "Gagal membuat produk." }, { status: 400 });
   }
 });
