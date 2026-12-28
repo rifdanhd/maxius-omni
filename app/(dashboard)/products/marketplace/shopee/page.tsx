@@ -141,7 +141,6 @@ export default function ShopeeMarketplacePage() {
     if (accountFilter.length > 0) sp.set("accountIds", accountFilter.join(","));
     let cancelled = false;
     const controller = new AbortController();
-    setSlow(false);
     const hint = setTimeout(() => setSlow(true), 8000);
     const deadline = setTimeout(() => controller.abort(), 90000);
     function cleanup() { clearTimeout(hint); clearTimeout(deadline); }
@@ -172,7 +171,7 @@ export default function ShopeeMarketplacePage() {
         if (!cancelled) { console.error(e); setError(controller.signal.aborted ? "Daftar Shopee belum diterima dalam 90 detik. Coba lagi." : "Terjadi kesalahan saat memuat data."); }
       } finally {
         cleanup();
-        if (!cancelled) setLoading(false);
+        if (!cancelled) { setSlow(false); setLoading(false); }
       }
     }
     run();
