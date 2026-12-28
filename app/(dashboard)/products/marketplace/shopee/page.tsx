@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -391,10 +393,10 @@ export default function ShopeeMarketplacePage() {
       </AlertDialog>
       <ShopeeProductDetail row={detail} onClose={() => setDetail(null)} threshold={display.threshold} returnFocus={detailReturnFocus} />
 
+      <CatalogNav current="/products/marketplace/shopee" />
       <div className="mb-5 flex items-center justify-between flex-wrap gap-3">
         <div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">Produk di Marketplace › Shopee</p>
-          <h1 className="text-xl font-bold text-foreground">Produk Shopee</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Produk Shopee</h1>
           <p className="mt-1 text-sm text-muted-foreground max-w-2xl">Cocokkan SKU penjual dan kode Shopee di <a className="font-semibold underline" href="/products/mapping">Hubungkan SKU</a>. Periksa jumlah fisik di <a className="font-semibold underline" href="/inventory">Stok Varian</a>.</p>
         </div>
         <div className="flex max-w-full flex-col gap-2">
@@ -420,9 +422,9 @@ export default function ShopeeMarketplacePage() {
         </div>
       )}
 
-      <div className="bg-card border border-border rounded-xl shadow-sm">
+      <div className="bg-card border border-border rounded-2xl shadow-sm">
         {/* Tab status — paritas dgn halaman TikTok (badge count dari server) */}
-        <div className="flex items-center overflow-x-auto border-b border-border px-4 bg-card">
+        <div className="grid grid-cols-2 gap-2 border-b border-border p-3 sm:grid-cols-3 xl:grid-cols-5">
           {TABS.map((t) => {
             const count = counts[t.id] ?? 0;
             return (
@@ -432,20 +434,11 @@ export default function ShopeeMarketplacePage() {
                   setTab(t.id);
                   setPage(1);
                 }}
-                className={`whitespace-nowrap px-4 py-3 text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-colors ${
-                  tab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-                }`}
+                aria-pressed={tab === t.id}
+                className={`flex min-w-0 flex-col justify-between gap-1 rounded-xl border p-3 text-left text-xs font-medium transition-colors ${tab === t.id ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}
               >
                 {t.label}
-                {count > 0 && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
-                      tab === t.id ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
-                    }`}
-                  >
-                    {fmtNumber(count)}
-                  </span>
-                )}
+                <span className="text-xl font-bold tracking-tight text-foreground tabular-nums">{loading ? "…" : error ? "—" : fmtNumber(count)}</span>
               </button>
             );
           })}

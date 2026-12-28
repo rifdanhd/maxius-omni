@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { ErrorFeedback } from "@/components/ui/feedback";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -165,7 +167,8 @@ export default function InventoryHistoryPage() {
   };
 
   return (
-    <div className="p-6">
+    <div className="p-4 md:p-6">
+      <CatalogNav current="/inventory/history" />
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Riwayat Inventori</h1>

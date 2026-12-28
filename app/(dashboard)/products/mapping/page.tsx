@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { ErrorFeedback } from "@/components/ui/feedback";
 import { SkuReviewPanel } from "@/components/inventory/sku-review-panel";
 import { AutoMatchPanel } from "@/components/inventory/auto-match-panel";
@@ -567,12 +569,14 @@ export default function ProductMappingPage() {
   const [selection, setSelection] = useState<Selection>(null);
   const [shown, setShown] = useState(PAGE_STEP);
 
+  const [massOpened, setMassOpened] = useState(false);
+  const [reviewOpened, setReviewOpened] = useState(false);
   const loadAll = useCallback(async () => {
-    const [m, v, storesRes] = await Promise.all([
+    const [m, v] = await Promise.all([
       api<{ mappings: Mapping[] }>("/api/inventory/mappings"),
       api<{ variants: Variant[] }>("/api/inventory/variants"),
-      api<Store[]>("/api/stores"),
     ]);
+    const storesRes = await api<Store[]>("/api/stores");
     setMappings(m.mappings ?? []);
     setVariants(v.variants ?? []);
     setStores(Array.isArray(storesRes) ? storesRes : []);
@@ -1299,6 +1303,7 @@ export default function ProductMappingPage() {
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-4 p-4 md:p-6">
+      <CatalogNav current="/products/mapping" />
 
       {/* ───────── Header ───────── */}
       <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1317,7 +1322,7 @@ export default function ProductMappingPage() {
             </Tooltip>
           </div>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Cocokkan barang yang sama di tiap toko dengan barang gudang. Periksa warna, ukuran, dan isi paket; kode barang (SKU) adalah penanda bantu.
+            Cocokkan barang yang sama di tiap toko dengan barang gudang. Periksa warna, ukuran, dan isi paket sebelum menghubungkan SKU.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1342,10 +1347,21 @@ export default function ProductMappingPage() {
         {["Bandingkan listing tiap toko", "Pilih satu varian pusat", "Tinjau dan simpan hubungan"].map((step, index) => <li key={step} className="flex items-center gap-3"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{index + 1}</span><span className="font-medium">{step}</span></li>)}
       </ol></>}
 
-      <details className="rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Pencocokan massal · Shopee dan TikTok Shop <span className="ml-1 font-normal text-muted-foreground">— buka bila ada produk yang sulit dicocokkan</span></summary>
-        <div className="space-y-3 border-t border-border p-3"><AutoMatchPanel onSaved={loadAll} /><SkuReviewPanel onShowUnlinked={() => { changeTab("mapping"); setListFilter("orphan"); setStoreFilter("all"); setMapQuery(""); window.requestAnimationFrame(() => document.getElementById("mapping-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} /></div>
-      </details>
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+        <details onToggle={e => { if (e.currentTarget.open) setMassOpened(true); }} className="group rounded-2xl border border-primary/30 bg-primary/5 open:col-span-full">
+          <summary className="cursor-pointer p-4 text-sm font-bold">
+            Cocokkan otomatis
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">Pilih toko Shopee atau TikTok Shop dan periksa pasangan SKU sebelum menyimpan.</span>
+          </summary>
+          {massOpened && <div className="p-2 pt-0"><AutoMatchPanel onSaved={loadAll} /></div>}
+        </details>
+        <details onToggle={e => { if (e.currentTarget.open) setReviewOpened(true); }} className="rounded-2xl border border-border bg-card open:col-span-full">
+          <summary className="cursor-pointer p-4 text-sm font-bold">Periksa acuan stok
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">Tinjau produk toko dengan beberapa kemungkinan barang gudang.</span>
+          </summary>
+          {reviewOpened && <div className="p-2 pt-0"><SkuReviewPanel onShowUnlinked={() => { changeTab("mapping"); setListFilter("orphan"); setStoreFilter("all"); setMapQuery(""); window.requestAnimationFrame(() => document.getElementById("mapping-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} /></div>}
+        </details>
+      </div>
 
       {error && !detailActive && <ErrorFeedback error={error} className="mb-4" />}
 

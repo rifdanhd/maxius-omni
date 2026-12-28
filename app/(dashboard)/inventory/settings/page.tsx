@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -310,6 +312,7 @@ export default function InventorySettingsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 md:p-8">
+      <CatalogNav current="/inventory/settings" />
       {/* Header Halaman */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
