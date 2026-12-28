@@ -220,6 +220,13 @@ export default function InventorySettingsPage() {
     return JSON.stringify(settings) !== JSON.stringify(initialSettings);
   }, [settings, initialSettings]);
 
+  useEffect(() => {
+    if (!isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isDirty]);
+
   const save = async () => {
     if (!settings) return;
     setSaving(true);
@@ -317,7 +324,7 @@ export default function InventorySettingsPage() {
             )}
           </div>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Atur batas stok rendah dan pengiriman stok ke toko; mulai dengan meninjau nilai setiap pengaturan, lalu klik Simpan Pengaturan. Perubahan tidak otomatis berarti stok toko sudah berhasil diperbarui.
+            Atur ambang stok, notifikasi, dan izin pengiriman. <a className="underline" href="#stock-delivery">Tinjau izin pengiriman</a>
           </p>
         </div>
 
@@ -347,6 +354,16 @@ export default function InventorySettingsPage() {
 
       {error && <ErrorFeedback error={error} className="mb-2" />}
 
+      {isDirty && settings && initialSettings && <div className="rounded-xl border p-4 text-sm" role="status">
+        <strong>Perubahan sebelum disimpan</strong>
+        <ul className="my-2 space-y-1">
+          {([["lowStockDefaultThreshold","Ambang stok"],["notifyLowStock","Peringatan stok"],["notifyLowStockEmail","Email"],["stockPushEnabled","Pengiriman stok"],["stockBaselineReady","Stok awal siap"],["syncPushShopee","Shopee"],["syncPushTiktok","TikTok Shop"],["syncPushTokopedia","Tokopedia"],["opnameReminderFrequency","Pengingat hitung fisik"]] as const).map(([key,label]) => {
+            const show = (value: boolean | number | string) => typeof value === "boolean" ? (value ? "Aktif" : "Nonaktif") : String(value);
+            return settings[key] === initialSettings[key] ? null : <li key={key}>{label} · {show(initialSettings[key])} → {show(settings[key])}</li>;
+          })}
+        </ul>
+        <button type="button" className="underline" disabled={saving} onClick={() => setSettings(initialSettings)}>Batalkan perubahan</button>
+      </div>}
       {!settings ? (
         <div className="rounded-xl border border-border bg-card p-10 text-center text-sm text-muted-foreground">
           Pengaturan belum dapat dimuat. Muat ulang halaman untuk mencoba lagi; jangan mengubah stok sebelum pengaturan dapat diperiksa.

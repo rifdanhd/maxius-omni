@@ -26,4 +26,7 @@ jobs:
         run: npm ci
 
       - name: Build aplikasi
-        run: npm run build
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export PII_ENC_KEY="$(openssl rand -hex 32)"
+          npm run build

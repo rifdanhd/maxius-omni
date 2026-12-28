@@ -5,6 +5,7 @@ import { applyAutoMatch, previewAutoMatch } from "@/lib/services/auto-match.serv
 
 const decision = z.object({
   accountId: z.string().min(1), channelSku: z.string().min(1), variantId: z.string().optional(),
+  expectedBucket: z.enum(["exact", "suggested", "review", "new"]).optional(),
   createMaster: z.boolean().optional(), masterName: z.string().optional(), sku: z.string().optional(), imageUrl: z.string().nullable().optional(),
 });
 

@@ -80,11 +80,7 @@ function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-muted via-muted to-muted relative overflow-hidden px-4">
-      {/* Decorative background elements */}
-      <div className="absolute top-[-10%] left-[-10%] w-96 h-96 bg-muted rounded-full mix-blend-multiply filter blur-3xl opacity-40 animate-blob"></div>
-      <div className="absolute top-[20%] right-[-10%] w-72 h-72 bg-muted-foreground rounded-full mix-blend-multiply filter blur-3xl opacity-40 animate-blob animation-delay-2000"></div>
-      <div className="absolute bottom-[-20%] left-[20%] w-80 h-80 bg-muted rounded-full mix-blend-multiply filter blur-3xl opacity-40 animate-blob animation-delay-4000"></div>
+    <div className="min-h-screen flex items-center justify-center bg-background relative overflow-hidden px-4">
 
       <div className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto bg-card/80 backdrop-blur-xl border border-border/50 shadow-2xl rounded-3xl p-8 relative z-10">
         <div className="flex flex-col items-center mb-8">
@@ -143,7 +139,7 @@ function LoginForm() {
           <button
             type="submit"
             disabled={loading}
-            className="mt-4 w-full flex items-center justify-center gap-2 text-sm font-semibold bg-primary text-primary-foreground rounded-xl px-4 py-3 hover:bg-primary transition-all shadow-lg shadow-overlay disabled:opacity-70 disabled:cursor-not-allowed hover:-translate-y-0.5 active:translate-y-0"
+            className="mt-4 w-full flex items-center justify-center gap-2 text-sm font-semibold bg-primary text-primary-foreground rounded-xl px-4 py-3 hover:bg-primary/90 transition-all shadow-md shadow-primary/20 disabled:opacity-70 disabled:cursor-not-allowed hover:-translate-y-0.5 active:translate-y-0"
           >
             {loading ? (
               <Loader2 className="w-5 h-5 animate-spin" />

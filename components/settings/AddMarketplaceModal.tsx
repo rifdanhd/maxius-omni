@@ -24,8 +24,8 @@ export default function AddMarketplaceModal({ onClose }: { onClose: () => void }
 
   // Lazada, Blibli, Shopify & WooCommerce dihapus dari modal (belum didukung).
   const marketplaces: PlatformConfig[] = [
-    { name: "Shopee", icon: <ShopeeLogo size={24} />, authorizePath: "/api/auth/shopee/authorize" },
-    { name: "TikTok Shop", icon: <TikTokLogo size={14} />, authorizePath: "/api/auth/tiktok/authorize" },
+    { name: "Shopee", icon: <ShopeeLogo size={28} />, authorizePath: "/api/auth/shopee/authorize" },
+    { name: "TikTok Shop", icon: <TikTokLogo size={28} />, authorizePath: "/api/auth/tiktok/authorize" },
   ];
 
   return (
@@ -64,7 +64,7 @@ function PlatformCard({ name, icon, onClick }: { name: string, icon: React.React
       onClick={onClick}
       className="flex flex-col items-center justify-center gap-3 p-4 border border-border rounded-xl hover:border-ring hover:shadow-md transition-all group bg-card"
     >
-      <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center group-hover:scale-110 transition-transform">
+      <div className={`h-14 w-16 rounded-xl border border-border flex items-center justify-center group-hover:scale-105 transition-transform ${name === "TikTok Shop" ? "bg-white" : "bg-brand-shopee/10"}`}>
         {icon}
       </div>
       <span className="text-sm font-medium text-foreground">{name}</span>

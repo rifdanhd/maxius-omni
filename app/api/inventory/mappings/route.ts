@@ -18,6 +18,8 @@ const mappingSchema = z.object({
   masterProductId: z.string().trim().min(1).max(200).optional(),
   newProductName: z.string().max(2000).optional(),
   sku: z.string().max(200).optional(),
+  sellerSku: z.string().trim().min(1).max(200).optional(),
+  internalSku: z.string().trim().min(1).max(200).optional(),
   stock: stockQuantity.optional(),
   safetyStock: stockQuantity.optional(),
   price: z.number().nonnegative().optional(),
@@ -88,6 +90,9 @@ export const POST = withAuth(async (req) => {
   const parsed = mappingSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Data mapping tidak valid. Pilih toko, SKU, dan varian yang benar." }, { status: 400 });
   const body = parsed.data;
+  if (body.internalSku && (body.sku || body.variantId || body.channelSkuAliases.length)) {
+    return NextResponse.json({ error: "Gunakan SKU pusat baru atau pilih varian yang ada." }, { status: 400 });
+  }
 
   const accountId = body.accountId?.trim();
   const channelSku = body.channelSku?.trim();
@@ -119,6 +124,14 @@ export const POST = withAuth(async (req) => {
   try {
   const result = await prisma.$transaction(async (tx) => {
   let variantId = body.variantId;
+  if (body.internalSku) {
+    await lockSellerSkus(tx, req.businessId, [body.internalSku.toUpperCase()]);
+    const duplicate = await tx.productVariant.findFirst({
+      where: { masterProduct: { businessId: req.businessId }, sku: { equals: body.internalSku, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (duplicate) return NextResponse.json({ error: "SKU pusat sudah digunakan. Pilih varian yang ada atau ubah kode." }, { status: 409 });
+  }
   let sellerSku = body.sku?.trim() || (body.channelSkuAliases.length === 1 ? body.channelSkuAliases[0].trim() : undefined);
   if (!variantId && sellerSku) {
     await lockSellerSkus(tx, req.businessId, [sellerSku]);
@@ -142,7 +155,7 @@ export const POST = withAuth(async (req) => {
     variantId = resolution.variantId ?? undefined;
   }
   const existingForChannel = await tx.productMapping.findUnique({ where: { accountId_channelSku: { accountId, channelSku } } });
-  sellerSku ??= existingForChannel?.sellerSku ?? undefined;
+  sellerSku ??= existingForChannel?.sellerSku ?? body.sellerSku ?? undefined;
   if (existingForChannel?.variantId && existingForChannel.variantId !== variantId) {
     return NextResponse.json({ error: "SKU ini sudah terhubung ke varian lain di toko yang sama. Gunakan Ganti Varian pada mapping yang ada." }, { status: 409 });
   }
@@ -181,7 +194,7 @@ export const POST = withAuth(async (req) => {
     }
     const created = await tx.productVariant.create({
       data: {
-        sku: body.sku?.trim() || channelSku,
+        sku: body.internalSku || body.sku?.trim() || channelSku,
         stock: newStock,
         safetyStock,
         ...(newPrice !== null ? { price: newPrice, priceUpdatedAt: new Date() } : {}),
@@ -215,7 +228,7 @@ export const POST = withAuth(async (req) => {
       });
       const variant = await tx.productVariant.create({
         data: {
-          sku: body.sku?.trim() || channelSku,
+          sku: body.internalSku || body.sku?.trim() || channelSku,
           stock: newStock,
           safetyStock,
           ...(newPrice !== null ? { price: newPrice, priceUpdatedAt: new Date() } : {}),

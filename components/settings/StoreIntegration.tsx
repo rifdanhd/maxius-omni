@@ -7,7 +7,9 @@ import { friendlyError } from "@/lib/ui/feedback";
 import { notify } from "@/components/ui/notify";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useState, useEffect, useRef } from "react";
-import { MonitorPlay, RefreshCw, Trash2, ShoppingBag } from "lucide-react";
+import { RefreshCw, Trash2, ShoppingBag } from "lucide-react";
+import ShopeeLogo from "@/components/icons/ShopeeLogo";
+import TikTokLogo from "@/components/icons/TikTokLogo";
 import AddMarketplaceModal from "./AddMarketplaceModal";
 import { authFetch, getActiveBusinessId, setActiveBusinessId } from "@/lib/utils/api-client";
 
@@ -52,6 +54,14 @@ const fetchStores = async (): Promise<StoreItem[]> => {
   if (!res.ok) throw new Error("Failed to load stores");
   return ((await res.json()) as StoreItem[]) || [];
 };
+
+function StorePlatformLogo({ platform }: { platform?: string }) {
+  return (
+    <span aria-hidden="true" className={`flex h-10 w-12 shrink-0 items-center justify-center rounded-lg border border-border ${platform === "TIKTOK_SHOP" ? "bg-white" : platform === "SHOPEE" ? "bg-brand-shopee/10" : "bg-muted"}`}>
+      {platform === "SHOPEE" ? <ShopeeLogo size={24} /> : platform === "TIKTOK_SHOP" ? <TikTokLogo size={24} /> : <ShoppingBag size={18} />}
+    </span>
+  );
+}
 
 export default function StoreIntegration() {
   const [stores, setStores] = useState<StoreItem[]>([]);
@@ -205,14 +215,19 @@ export default function StoreIntegration() {
       {notice && <Feedback className="mb-4" variant={notice.ok ? "success" : "error"} title={notice.ok ? "Toko diperbarui" : "Koneksi belum berhasil"} description={notice.ok ? notice.text : friendlyError(notice.text, "Coba perbarui data toko lagi. Jika tetap gagal, periksa izin toko di marketplace.")} details={notice.ok ? undefined : notice.text} />}
       {/* Header Section */}
       <div className="flex flex-col lg:flex-row items-start justify-between gap-4 mb-8 p-6 bg-muted border border-border rounded-xl">
-        <div className="flex min-w-0 items-start gap-4">
-          <div className="w-12 h-12 bg-muted rounded-lg flex items-center justify-center shrink-0">
-            <MonitorPlay className="text-foreground" size={24} />
+        <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground">
+              <ShopeeLogo size={20} />
+              Shopee
+            </span>
+            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground">
+              <span aria-hidden="true" className="inline-flex h-6 w-10 items-center justify-center rounded-md bg-white"><TikTokLogo size={20} /></span>
+              TikTok Shop
+            </span>
           </div>
-          <div>
-            <h2 className="text-lg font-bold text-foreground">Tambahkan Semua Toko Marketplace kamu</h2>
-            <p className="text-sm text-muted-foreground mt-1">Mulai dengan Tambahkan Marketplace dan selesaikan pemberian izin. Setelah terhubung, buka Produk Marketplace untuk memperbarui data, mengimpor produk, atau menghubungkannya ke katalog pusat.</p>
-          </div>
+          <h2 className="text-lg font-bold text-foreground">Tambahkan Semua Toko Marketplace kamu</h2>
+          <p className="text-sm text-muted-foreground mt-1">Mulai dengan Tambahkan Marketplace dan selesaikan pemberian izin. Setelah terhubung, buka Produk Marketplace untuk memperbarui data, mengimpor produk, atau menghubungkannya ke katalog pusat.</p>
         </div>
         <button 
           onClick={() => setIsModalOpen(true)}
@@ -258,9 +273,7 @@ export default function StoreIntegration() {
                 <tr key={store.id} className="border-b border-border hover:bg-muted transition-colors">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-md bg-muted flex items-center justify-center text-foreground shrink-0">
-                        <ShoppingBag size={16} />
-                      </div>
+                      <StorePlatformLogo platform={store.platform} />
                       <span className="text-sm font-semibold text-foreground">{store.name}</span>
                     </div>
                   </td>

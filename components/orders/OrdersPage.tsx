@@ -352,7 +352,7 @@ function buildQueryParams(input: {
 }
 
 const SEARCH_TYPES = [
-  { id: "keyword", label: "Keyword Pesanan", placeholder: "Cari nomor pesanan, produk, pembeli, resi" },
+  { id: "keyword", label: "Cari pesanan", placeholder: "Cari nomor pesanan, produk, pembeli, resi" },
   { id: "orderNo", label: "No. Pesanan", placeholder: "Cari nomor pesanan" },
   { id: "sku", label: "SKU", placeholder: "Cari SKU produk" },
   { id: "product", label: "Produk Master", placeholder: "Cari nama produk" },
@@ -367,6 +367,7 @@ const CHIP_CLASS =
 export default function OrdersPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("all");
+  const [showFilters, setShowFilters] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState("all");
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
@@ -570,6 +571,52 @@ export default function OrdersPage() {
     }
   };
 
+  const runStatusRef = useRef<() => Promise<void>>(async () => { });
+
+  const handleSync = async (history?: OrderHistoryRange): Promise<boolean> => {
+    setSyncing(true);
+    setError(null);
+    try {
+      const res = await authFetch("/api/orders/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(history ? { history } : {}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? `Gagal sync (${res.status})`);
+        return false;
+      }
+      const guardErrors = (data.errors as string[] | undefined) ?? [];
+      const started = Number(data.started ?? 0);
+      const stillRunning = Number(data.stillRunning ?? 0);
+      if (started === 0 && stillRunning === 0) {
+        setError(guardErrors.join("\n") || "Belum ada toko terhubung yang dapat disinkronkan.");
+        return false;
+      }
+      if (guardErrors.length > 0 && (started > 0 || stillRunning > 0)) {
+        notify("warning", `Sebagian akun gagal disinkronkan:\n${guardErrors.join("\n")}`);
+      }
+      if (started > 0 || stillRunning > 0) {
+        setSyncProgressOpen(true);
+        bgWasActive.current = true; // alert penutup muncul saat run selesai
+        setBgActive(true);
+        void runStatusRef.current();
+      }
+      notify("info", `${history ? "Pengambilan riwayat" : "Sync pesanan"} berjalan di latar belakang${started > 0 ? ` — ${started} akun mulai menarik order` : ""}. ` +
+        `Anda bisa berpindah menu; progres tampil di halaman ini.` +
+        (stillRunning > 0 ? `\n\n${stillRunning} akun masih berjalan dari sync sebelumnya.` : "") +
+        (guardErrors.length > 0 ? `\n\nCatatan:\n- ${guardErrors.join("\n- ")}` : ""));
+      return true;
+    } catch (e) {
+      console.error(e);
+      setError("Terjadi kesalahan saat sync.");
+      return false;
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   /** Poll status background run (SyncRun): progres live + alert penutup. */
   const refreshRunStatus = async () => {
     try {
@@ -652,7 +699,6 @@ export default function OrdersPage() {
   };
 
   // Polling tiap 4 dtk (query ringan, take 10) saat bgActive aktif
-  const runStatusRef = useRef<() => Promise<void>>(async () => { });
   useEffect(() => {
     runStatusRef.current = refreshRunStatus; // closure terbaru tiap render
   });
@@ -662,49 +708,6 @@ export default function OrdersPage() {
     return () => clearInterval(t);
   }, [bgActive]);
 
-  const handleSync = async (history?: OrderHistoryRange): Promise<boolean> => {
-    setSyncing(true);
-    setError(null);
-    try {
-      const res = await authFetch("/api/orders/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(history ? { history } : {}),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? `Gagal sync (${res.status})`);
-        return false;
-      }
-      const guardErrors = (data.errors as string[] | undefined) ?? [];
-      const started = Number(data.started ?? 0);
-      const stillRunning = Number(data.stillRunning ?? 0);
-      if (started === 0 && stillRunning === 0) {
-        setError(guardErrors.join("\n") || "Belum ada toko terhubung yang dapat disinkronkan.");
-        return false;
-      }
-      if (guardErrors.length > 0 && (started > 0 || stillRunning > 0)) {
-        notify("warning", `Sebagian akun gagal disinkronkan:\n${guardErrors.join("\n")}`);
-      }
-      if (started > 0 || stillRunning > 0) {
-        setSyncProgressOpen(true);
-        bgWasActive.current = true; // alert penutup muncul saat run selesai
-        setBgActive(true);
-        void refreshRunStatus();
-      }
-      notify("info", `${history ? "Pengambilan riwayat" : "Sync pesanan"} berjalan di latar belakang${started > 0 ? ` — ${started} akun mulai menarik order` : ""}. ` +
-        `Anda bisa berpindah menu; progres tampil di halaman ini.` +
-        (stillRunning > 0 ? `\n\n${stillRunning} akun masih berjalan dari sync sebelumnya.` : "") +
-        (guardErrors.length > 0 ? `\n\nCatatan:\n- ${guardErrors.join("\n- ")}` : ""));
-      return true;
-    } catch (e) {
-      console.error(e);
-      setError("Terjadi kesalahan saat sync.");
-      return false;
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
@@ -1008,9 +1011,9 @@ export default function OrdersPage() {
 
       <OrderHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} busy={busy} onSubmit={handleSync} />
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {automaticSync ? automaticSync.enabled ? `Pesanan diperbarui otomatis setiap ${Math.round(automaticSync.intervalMs / 60000)} menit.` : "Sinkronisasi pesanan otomatis sedang dinonaktifkan." : "Memeriksa sinkronisasi otomatis…"}
+        {automaticSync ? automaticSync.enabled ? `Pesanan diperbarui otomatis setiap ${Math.round(automaticSync.intervalMs / 60000)} menit.` : "Jadwal otomatis nonaktif." : "Memeriksa sinkronisasi otomatis…"}
         {lastOrderSync && ` Terakhir selesai: ${new Date(lastOrderSync).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" })}.`}
-        {bgActive && " Pembaruan sedang berjalan di latar belakang."}
+        {bgActive && <span role="status" className="block font-semibold text-primary">Proses saat ini sedang memperbarui pesanan.</span>}
       </p>
 
       {bgActive && bgProgress && (
@@ -1081,7 +1084,12 @@ export default function OrdersPage() {
 
       <DataCard className="min-w-0 shrink-0" contentClassName="min-w-0 p-0">
         {/* Tab status — garis bawah, jumlah di samping label (gaya Shopee) */}
-        <div className="flex items-center overflow-x-auto border-b border-border bg-card px-2 sm:px-4" role="tablist">
+        <label className="flex items-center gap-3 border-b p-3 text-sm md:hidden">Status
+          <select className="min-w-0 flex-1 rounded-md border bg-background p-2" value={activeTab} onChange={(e) => handleTab(e.target.value)}>
+            {TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}{tab.id === "ready" ? " (" + (counts.AWAITING_SHIPMENT ?? 0) + ")" : ""}</option>)}
+          </select>
+        </label>
+        <div className="hidden md:flex items-center overflow-x-auto border-b border-border bg-card px-2 sm:px-4" role="tablist">
           {TABS.map((tab) => {
             const count = tab.statuses === null
               ? Object.values(counts).reduce((a, b) => a + b, 0)
@@ -1151,6 +1159,10 @@ export default function OrdersPage() {
               </div>
             </div>
 
+            <button type="button" className="rounded-md border px-3 py-2 text-sm md:hidden" aria-expanded={showFilters} aria-controls="order-filters" onClick={() => setShowFilters((open) => !open)}>
+              {showFilters ? "Tutup filter" : "Filter lanjutan"}
+            </button>
+            <div id="order-filters" className={showFilters ? "flex w-full flex-wrap gap-2 md:contents" : "hidden md:contents"}>
             <select
               aria-label="Filter marketplace pesanan"
               value={platformFilter}
@@ -1198,6 +1210,7 @@ export default function OrdersPage() {
                 <Filter size={14} /> Reset filter
               </Button>
             )}
+          </div>
           </div>
 
           {(q || platformFilter !== "all" || accountFilter !== "all" || categoryFilter !== "all" || from || to) && (

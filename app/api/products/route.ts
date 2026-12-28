@@ -3,22 +3,27 @@ import { withAuth, type AuthenticatedRequest } from "@/lib/utils/api";
 import { businessWhere } from "@/lib/services/business-scope.service";
 import { listProducts, type ProductListLevel, type ProductListSort, type ProductListTab } from "@/lib/services/product-list.service";
 import { prisma } from "@/lib/db/prisma";
+import { lockSellerSkus } from "@/lib/services/master-sku.service";
 import crypto from "node:crypto";
 import { getCachedInventorySettings } from "@/lib/services/inventory-settings.service";
 
 export const POST = withAuth(async (req: AuthenticatedRequest) => {
   const body = (await req.json().catch(() => ({}))) as {
     name?: unknown; description?: unknown; category?: unknown; imageUrl?: unknown;
-    threshold?: unknown; variants?: unknown;
+    masterSku?: string | null; threshold?: unknown; variants?: unknown;
   };
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) return NextResponse.json({ error: "Nama produk wajib diisi." }, { status: 400 });
   const variants = Array.isArray(body.variants) ? body.variants : [];
   if (variants.length === 0) return NextResponse.json({ error: "Minimal satu varian wajib diisi." }, { status: 400 });
+  const masterSku = String(body.masterSku ?? "").trim().toUpperCase() || null;
+  if (masterSku && masterSku.length > 100) return NextResponse.json({ error: "SKU induk maksimal 100 karakter." }, { status: 400 });
+  try {
   const seen = new Set<string>();
   const parsed = variants.map((raw, index) => {
     const item = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
     const sku = String(item.sku ?? "").trim();
+    if (sku.length > 200) throw new Error("SKU varian maksimal 200 karakter.");
     if (!sku) throw new Error(`SKU varian ke-${index + 1} wajib diisi.`);
     const key = sku.toLowerCase();
     if (seen.has(key)) throw new Error(`SKU "${sku}" duplikat.`);
@@ -29,15 +34,21 @@ export const POST = withAuth(async (req: AuthenticatedRequest) => {
     if (price !== null && (!Number.isFinite(price) || price < 0)) throw new Error(`Harga varian "${sku}" tidak valid.`);
     return { sku, name: String(item.name ?? "").trim() || null, stock, price, safetyStock: Math.max(0, Math.trunc(Number(item.safetyStock ?? 0) || 0)) };
   });
-  try {
     const settings = await getCachedInventorySettings(req.businessId);
     const imageUrl = body.imageUrl === undefined || body.imageUrl === null ? null : String(body.imageUrl).trim();
     if (imageUrl && !/^https?:\/\/.+/.test(imageUrl)) return NextResponse.json({ error: "URL gambar harus http/https." }, { status: 400 });
     const threshold = body.threshold === undefined || body.threshold === "" ? settings.lowStockDefaultThreshold : Number(body.threshold);
     if (!Number.isInteger(threshold) || threshold < 0) return NextResponse.json({ error: "Ambang stok tidak valid." }, { status: 400 });
     const created = await prisma.$transaction(async (tx) => {
+      const codes = parsed.map((v) => v.sku);
+      await lockSellerSkus(tx, req.businessId, codes.map((code) => code.toUpperCase()));
+      const duplicate = await tx.productVariant.findFirst({
+        where: { masterProduct: { businessId: req.businessId }, sku: { in: codes, mode: "insensitive" } },
+        select: { sku: true },
+      });
+      if (duplicate) throw new Error(`SKU ${duplicate.sku} sudah ada. Gunakan varian yang ada atau ubah kode.`);
       const product = await tx.masterProduct.create({ data: {
-        name, businessId: req.businessId, description: String(body.description ?? "").trim() || null,
+        name, masterSku, businessId: req.businessId, description: String(body.description ?? "").trim() || null,
         category: String(body.category ?? "").trim() || null, imageUrl: imageUrl || null, threshold,
         productVariant: { create: parsed },
       }, select: { id: true, name: true } });
@@ -47,6 +58,8 @@ export const POST = withAuth(async (req: AuthenticatedRequest) => {
     });
     return NextResponse.json({ ok: true, product: created }, { status: 201 });
   } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2002")
+      return NextResponse.json({ error: "SKU induk atau varian sudah digunakan." }, { status: 409 });
     return NextResponse.json({ error: error instanceof Error ? error.message : "Gagal membuat produk." }, { status: 400 });
   }
 });

@@ -86,7 +86,7 @@ export default function ProductCopyPage() {
   }
 
   function hasVariantMode(): boolean {
-    return Array.isArray(parsed?.variants) && parsed!.variants!.length > 1 && variantRows.length > 0;
+    return variantRows.length > 0;
   }
 
   function updateVariantRow(index: number, patch: Partial<VariantRow>) {
@@ -94,7 +94,8 @@ export default function ProductCopyPage() {
   }
 
   function addVariantRow() {
-    setVariantRows((rows) => [...rows, { name: "", price: "", stock: "0", sku: "" }]);
+    if (variantRows.length >= 200) { setError("Maksimal 200 varian."); return; }
+    setVariantRows((rows) => [...rows, { name: "", price: rows.length ? "" : form.price, stock: "0", sku: "" }]);
   }
 
   function removeVariantRow(index: number) {
@@ -144,12 +145,12 @@ export default function ProductCopyPage() {
       setParsed(data);
       setSelected(new Set(data.images));
       setVariantRows(
-        Array.isArray(data.variants) && data.variants.length > 1
+        Array.isArray(data.variants) && data.variants.length > 0
           ? data.variants.map((v) => ({
               name: v.name,
               price: v.price > 0 ? String(v.price) : "",
-              stock: v.stock !== null && v.stock > 0 ? String(v.stock) : "0",
-              sku: v.sku ?? "",
+              stock: "0",
+              sku: "",
             }))
           : []
       );
@@ -194,6 +195,11 @@ export default function ProductCopyPage() {
     const priceNum = price ? Number(price) : null;
 
     const variantMode = hasVariantMode();
+    if (variantRows.some((row) => !row.name.trim() || row.sku.trim().length > 64)) {
+      setError("Isi nama tiap varian dan batasi SKU hingga 64 karakter."); return;
+    }
+    const codes = variantRows.map((r) => r.sku.trim().toLowerCase()).filter(Boolean);
+    if (codes.length !== new Set(codes).size) { setError("Ada SKU varian yang sama. Periksa kembali kodenya."); return; }
     const variants = variantMode
       ? variantRows
           .filter((r) => r.name.trim() || r.price || r.stock.trim() || r.sku.trim())
@@ -253,16 +259,16 @@ export default function ProductCopyPage() {
     <div className="p-4 md:p-8">
       <div className="mb-5">
         <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">
-          Produk › Product Copy
+          Katalog Pusat
         </p>
-        <h1 className="text-xl font-bold text-foreground">Tambah Produk dari Tautan (Product Copy)</h1>
+        <h1 className="text-xl font-bold text-foreground">Salin Produk</h1>
       </div>
 
       <ol aria-label="Langkah Product Copy" className="mb-4 grid gap-2 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-3">{["1. Tempel tautan atau isi manual", "2. Periksa produk dan varian", "3. Simpan dan buka draf"].map((step) => <li key={step} className="font-medium">{step}</li>)}</ol>
       {mode !== "input" && <p className="mb-4 rounded-lg border border-border bg-muted/40 p-3 text-sm">Periksa SKU, harga, dan stok fisik sebelum menyimpan. Angka dari halaman sumber belum tentu sama dengan persediaan gudang Anda. Foto yang tidak dipilih tidak ikut disimpan.</p>}
       <div className="mb-4 space-y-1 text-sm text-muted-foreground">
         <p>Disimpan sebagai draf di katalog pusat; belum diterbitkan ke toko.</p>
-        <p>Setelah menyimpan, periksa draf di Produk Master, lengkapi harga dan gambar, lalu hubungkan produk toko melalui Mapping Stok Terpusat.</p>
+        <p>Setelah menyimpan, periksa draf di Produk Master, lengkapi harga dan gambar, lalu hubungkan produk toko melalui Hubungkan SKU.</p>
       </div>
 
       <div className="mb-6 flex items-start gap-3 bg-muted border border-border rounded-lg px-4 py-3 text-xs text-foreground">
@@ -434,33 +440,34 @@ export default function ProductCopyPage() {
                 </div>
               </div>
 
+              {!hasVariantMode() && <button type="button" className="m-4 rounded-md border px-4 py-2 text-sm" onClick={addVariantRow}>Tambah varian</button>}
               {hasVariantMode() && (
                 <div className="border-t border-border px-6 py-6">
                   <div className="flex items-center gap-2 mb-1">
                     <Boxes size={16} className="text-foreground" />
                     <h2 className="font-semibold text-foreground">Daftar Varian</h2>
                     <span className="text-[11px] text-muted-foreground font-normal">
-                      ({variantRows.length} varian — hasil deteksi otomatis bisa diubah)
+                      ({variantRows.length} varian)
                     </span>
                   </div>
                   <p className="text-[11px] text-muted-foreground mb-4">
-                    Stok kosong atau tidak diketahui diisi 0 secara otomatis — perbarui sebelum menyimpan.
+                    Stok awal dimulai dari nol. Gunakan stok fisik gudang dan SKU pusat. SKU kosong dibuat otomatis untuk draf.
                   </p>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
+                    <table className="max-md:block w-full text-sm">
+                      <thead className="max-md:sr-only">
                         <tr className="bg-muted text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                           <th className="px-4 py-3">Nama Varian</th>
                           <th className="px-4 py-3 w-40">Harga (Rp)</th>
                           <th className="px-4 py-3 w-28">Stok</th>
-                          <th className="px-4 py-3 w-52">SKU (opsional)</th>
+                          <th className="px-4 py-3 w-52">SKU pusat</th>
                           <th className="px-4 py-3 w-12"></th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border">
+                      <tbody className="max-md:block max-md:p-2 divide-y divide-border">
                         {variantRows.map((row, i) => (
-                          <tr key={i} className="align-top">
-                            <td className="px-4 py-2">
+                          <tr key={i} className="max-md:grid max-md:gap-2 max-md:rounded-xl max-md:border max-md:bg-card max-md:p-3 max-md:mb-3 align-top">
+                            <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Nama varian</span>
                               <input
                                 type="text"
                                 value={row.name}
@@ -469,10 +476,10 @@ export default function ProductCopyPage() {
                                 className="w-full px-3 py-2 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring"
                               />
                             </td>
-                            <td className="px-4 py-2">
+                            <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Harga (Rp)</span>
                               <PriceInput value={row.price} onChange={(v) => updateVariantRow(i, { price: v })} />
                             </td>
-                            <td className="px-4 py-2">
+                            <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Stok fisik</span>
                               <input
                                 type="text"
                                 inputMode="numeric"
@@ -484,16 +491,16 @@ export default function ProductCopyPage() {
                                 className="w-full px-3 py-2 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring"
                               />
                             </td>
-                            <td className="px-4 py-2">
+                            <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">SKU pusat</span>
                               <input
                                 type="text"
-                                value={row.sku}
+                                maxLength={64} value={row.sku}
                                 onChange={(e) => updateVariantRow(i, { sku: e.target.value })}
                                 placeholder="kosongkan agar kode dibuat otomatis"
                                 className="w-full px-3 py-2 border border-border rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring"
                               />
                             </td>
-                            <td className="px-4 py-2">
+                            <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2">
                               <button
                                 type="button"
                                 onClick={() => removeVariantRow(i)}

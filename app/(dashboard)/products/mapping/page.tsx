@@ -102,13 +102,43 @@ const showStockWarnings = (result: MappingResult) => {
   if (result.stockWarnings?.length) notify("warning", `Mapping tersimpan. Stok pesanan berikut perlu ditinjau:\n${result.stockWarnings.slice(0, 10).join("\n")}`);
 };
 
+type SkuDraft = { base: string; attributes: string };
+const blankSku: SkuDraft = { base: "", attributes: "" };
+
+function centralSku(draft: SkuDraft) {
+  const clean = (part: string) => part.trim().replace(/[\s,]+/g, "-").replace(/^-+|-+$/g, "");
+  const base = clean(draft.base);
+  const suffix = clean(draft.attributes);
+  if (!base || !suffix || base.toLowerCase().endsWith("-" + suffix.toLowerCase())) return base;
+  return base + "-" + suffix;
+}
+
+function SkuEditor({ draft, onChange }: { draft: SkuDraft; onChange: (next: SkuDraft) => void }) {
+  const result = centralSku(draft);
+  return (
+    <div className="grid min-w-0 gap-3 rounded-xl border bg-muted/30 p-3 md:col-span-2 sm:grid-cols-2">
+      <label className="min-w-0 text-sm">Kode dasar pusat
+        <input className={field} placeholder="MAX-DS" value={draft.base} maxLength={200}
+          onChange={(e) => onChange({ base: e.target.value, attributes: draft.attributes })} />
+      </label>
+      <label className="min-w-0 text-sm">Varian (warna, ukuran, isi)
+        <input className={field} placeholder="Yellow, M" value={draft.attributes} maxLength={200}
+          onChange={(e) => onChange({ base: draft.base, attributes: e.target.value })} />
+      </label>
+      <p aria-live="polite" className="break-all text-sm sm:col-span-2">SKU pusat · <strong>{result || "Isi kode dasar"}</strong></p>
+      <p className="text-xs text-muted-foreground sm:col-span-2">Contoh MAX-DS + Yellow menjadi MAX-DS-Yellow. Kode toko tetap sama.</p>
+    </div>
+  );
+}
+
 const emptyForm = {
   accountId: "",
   channelSku: "",
   useNewVariant: false,
   variantId: "",
   newProductName: "",
-  sku: "",
+  masterProductId: "",
+  ...blankSku,
   stock: "",
   safetyStock: "",
 };
@@ -525,6 +555,7 @@ export default function ProductMappingPage() {
   const [mapMode, setMapMode] = useState<Record<string, "existing" | "new">>({});
   const [mapTarget, setMapTarget] = useState<Record<string, string>>({});
   const [newName, setNewName] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, SkuDraft>>({});
   const [mapSaving, setMapSaving] = useState<string | null>(null);
   const [stockInVariant, setStockInVariant] = useState<Variant | null>(null);
   const [stockInForm, setStockInForm] = useState({ qty: "", note: "" });
@@ -563,6 +594,10 @@ export default function ProductMappingPage() {
       try {
         await loadAll();
         const params = new URLSearchParams(window.location.search);
+        if (params.get("q")) {
+          setTab("mapping");
+          setMapQuery(params.get("q") ?? "");
+        }
         if (params.get("accountId")) {
           setTab("mapping");
           setForm((previous) => ({ ...previous,
@@ -580,12 +615,26 @@ export default function ProductMappingPage() {
     })();
   }, [loadAll, loadLedger, loadOrphans]);
 
+  function validSku(draft: SkuDraft) {
+    const sku = centralSku(draft);
+    if (!sku || sku.length > 200) {
+      setError("Isi SKU pusat dengan 1–200 karakter.");
+      return false;
+    }
+    if (variants.some((v) => v.sku.toLowerCase() === sku.toLowerCase())) {
+      setError("SKU pusat sudah ada. Pilih varian yang ada atau ubah kode.");
+      return false;
+    }
+    return true;
+  }
+
   async function handleCreateMapping() {
     setError(null);
     if (!form.accountId || !form.channelSku.trim()) {
-      setError("Pilih toko dan isi channel SKU.");
+      setError("Pilih toko dan isi kode marketplace.");
       return;
     }
+    if (form.useNewVariant && !validSku(form)) return;
     if (!form.useNewVariant && !form.variantId) {
       setError("Pilih varian target, atau aktifkan mode 'Varian baru'.");
       return;
@@ -598,8 +647,9 @@ export default function ProductMappingPage() {
           accountId: form.accountId,
           channelSku: form.channelSku.trim(),
           variantId: form.useNewVariant ? undefined : form.variantId,
-          newProductName: form.useNewVariant ? form.newProductName.trim() || undefined : undefined,
-          sku: form.useNewVariant ? form.sku.trim() || undefined : undefined,
+          newProductName: form.useNewVariant && !form.masterProductId ? form.newProductName.trim() || undefined : undefined,
+          internalSku: form.useNewVariant ? centralSku(form) : undefined,
+          masterProductId: form.useNewVariant ? form.masterProductId || undefined : undefined,
           stock: form.useNewVariant ? Number(form.stock) || 0 : undefined,
           safetyStock: form.useNewVariant ? Number(form.safetyStock) || 0 : undefined,
         }),
@@ -667,6 +717,8 @@ export default function ProductMappingPage() {
       setError("Isi nama produk master baru untuk SKU ini.");
       return;
     }
+    const draft = drafts[key] ?? blankSku;
+    if (mode === "new" && !validSku(draft)) return;
     setMapSaving(key);
     try {
       const result = await api<MappingResult>(`/api/inventory/orphan-skus/map`, {
@@ -674,13 +726,14 @@ export default function ProductMappingPage() {
         body: JSON.stringify(
           mode === "existing"
             ? { accountId: o.accountId, channelSku: o.channelSku, mode, variantId: mapTarget[key] }
-            : { accountId: o.accountId, channelSku: o.channelSku, mode, newProductName: newName[key].trim(), platformTitle: o.sampleProductName ?? undefined }
+            : { accountId: o.accountId, channelSku: o.channelSku, mode, sku: centralSku(draft), newProductName: newName[key].trim(), platformTitle: o.sampleProductName ?? undefined }
         ),
       });
       showStockWarnings(result);
       setMapMode((p) => { const n = { ...p }; delete n[key]; return n; });
       setMapTarget((p) => { const n = { ...p }; delete n[key]; return n; });
       setNewName((p) => { const n = { ...p }; delete n[key]; return n; });
+      setDrafts((p) => { const n = { ...p }; delete n[key]; return n; });
       await Promise.all([loadAll(), loadOrphans(), loadLedger()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal mapping SKU.");
@@ -807,19 +860,19 @@ export default function ProductMappingPage() {
         />
         <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2 md:p-6">
           <Field label="Toko">
-            <select value={form.accountId} onChange={(e) => setForm((f) => ({ ...f, accountId: e.target.value }))} className={field}>
+            <select value={form.accountId} onChange={(e) => setForm((f) => ({ ...emptyForm, accountId: e.target.value, useNewVariant: f.useNewVariant }))} className={field}>
               <option value="">— pilih toko —</option>
               {stores.map((s) => (
                 <option key={s.id} value={s.id}>{s.name} ({formatPlatform(s.platform)})</option>
               ))}
             </select>
           </Field>
-          <Field label="SKU Marketplace">
+          <Field label="Kode marketplace (ID atau SKU toko)">
             <input
               type="text"
               value={form.channelSku}
               onChange={(e) => setForm((f) => ({ ...f, channelSku: e.target.value }))}
-              placeholder="mis. TTS3-BLK-A"
+              placeholder="Salin kode persis dari Produk Toko"
               className={field}
             />
           </Field>
@@ -845,7 +898,14 @@ export default function ProductMappingPage() {
             </Field>
           ) : (
             <>
-              <Field label="Nama Produk Baru">
+              <Field label="Produk induk" className="md:col-span-2">
+                <select className={field} value={form.masterProductId} onChange={(e) => setForm((f) => ({ ...f, masterProductId: e.target.value }))}>
+                  <option value="">Buat produk induk baru</option>
+                  {Array.from(new Map(variants.map((v) => [v.masterProduct.id, v.masterProduct] as const)).values()).map((p) =>
+                    <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </Field>
+              {!form.masterProductId && <Field label="Nama Produk Baru">
                 <input
                   type="text"
                   value={form.newProductName}
@@ -853,16 +913,8 @@ export default function ProductMappingPage() {
                   placeholder="mis. Kaos kaki polos hitam"
                   className={field}
                 />
-              </Field>
-              <Field label="Kode Variasi (SKU)">
-                <input
-                  type="text"
-                  value={form.sku}
-                  onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))}
-                  placeholder="pakai channel SKU bila kosong"
-                  className={field}
-                />
-              </Field>
+              </Field>}
+              <SkuEditor draft={form} onChange={(next) => setForm((f) => ({ ...f, ...next }))} />
               <Field label="Stok Awal">
                 <input type="number" min="0" value={form.stock} onChange={(e) => setForm((f) => ({ ...f, stock: e.target.value }))} className={field} />
               </Field>
@@ -899,6 +951,8 @@ export default function ProductMappingPage() {
               <OriginBadge mapping={m} />
               <span>{m.account?.label ?? "-"}</span>
               {m.account?.platform && <PlatformChip platform={m.account.platform} />}
+              <span className="break-all">SKU penjual · {m.sellerSku || "Belum tersedia"}</span>
+              <span className="break-all">Kode marketplace · {m.channelSku}</span>
               {m.attributes && <span className="font-medium text-foreground">{m.attributes}</span>}
             </>
           }
@@ -996,7 +1050,7 @@ export default function ProductMappingPage() {
           mono={!o.sampleProductName?.trim()}
           subtitle={
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="font-mono text-xs">SKU/ID: {o.channelSku}</span>
+              <span className="font-mono text-xs">Kode marketplace: {o.channelSku}</span>
               <span>·</span>
               <span>{o.accountLabel ?? "-"}</span>
               {o.platform && <PlatformChip platform={o.platform} />}
@@ -1020,7 +1074,7 @@ export default function ProductMappingPage() {
             )}
           </div>
 
-          <Section title="Hubungkan SKU ini" hint="Muncul di order tapi belum punya varian stok pusat. Analytics belum menampilkan nama produknya.">
+          <Section title="Hubungkan ke stok pusat" hint="Kode angka dapat berupa ID marketplace. Cek warna, ukuran, dan isi paket sebelum memilih SKU pusat.">
             <Segmented
               value={mode}
               onChange={(next) => {
@@ -1041,12 +1095,14 @@ export default function ProductMappingPage() {
                   className="w-full sm:max-w-[360px]"
                   placeholder="Ketik untuk cari variasi pusat..."
                 />
+                {mapTarget[key] && <p className="w-full break-all text-sm">{o.channelSku} → <strong>{variants.find((v) => v.id === mapTarget[key])?.sku}</strong></p>}
                 <Button onClick={() => handleMapOrphan(o)} disabled={mapSaving !== null || !mapTarget[key]}>
                   {mapSaving === key ? "Menyimpan..." : "Hubungkan & Lengkapi Pesanan Lama (Mapping + Backfill)"}
                 </Button>
               </div>
             ) : (
               <div className="space-y-2">
+                <SkuEditor draft={drafts[key] ?? blankSku} onChange={(next) => setDrafts((prev) => ({ ...prev, [key]: next }))} />
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
@@ -1248,7 +1304,7 @@ export default function ProductMappingPage() {
       <header className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-foreground md:text-2xl">Hubungkan Produk Antar Toko</h1>
+            <h1 className="text-xl font-bold tracking-tight text-foreground md:text-2xl">Hubungkan SKU antar toko</h1>
             <Tooltip>
               <TooltipTrigger asChild>
                 <button type="button" aria-label="Cara stok efektif dihitung" className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -1284,12 +1340,12 @@ export default function ProductMappingPage() {
 
       {tab !== "antartoko" && <><ol aria-label="Alur menghubungkan produk" className="grid gap-3 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-3">
         {["Bandingkan listing tiap toko", "Pilih satu varian pusat", "Tinjau dan simpan hubungan"].map((step, index) => <li key={step} className="flex items-center gap-3"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{index + 1}</span><span className="font-medium">{step}</span></li>)}
-      </ol>
+      </ol></>}
 
       <details className="rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Bantuan pencocokan &amp; tinjauan SKU <span className="ml-1 font-normal text-muted-foreground">— buka bila ada produk yang sulit dicocokkan</span></summary>
-        <div className="space-y-3 border-t border-border p-3"><SkuReviewPanel onShowUnlinked={() => { changeTab("mapping"); setListFilter("orphan"); setStoreFilter("all"); setMapQuery(""); window.requestAnimationFrame(() => document.getElementById("mapping-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} /><AutoMatchPanel /></div>
-      </details></>}
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Pencocokan massal · Shopee dan TikTok Shop <span className="ml-1 font-normal text-muted-foreground">— buka bila ada produk yang sulit dicocokkan</span></summary>
+        <div className="space-y-3 border-t border-border p-3"><AutoMatchPanel onSaved={loadAll} /><SkuReviewPanel onShowUnlinked={() => { changeTab("mapping"); setListFilter("orphan"); setStoreFilter("all"); setMapQuery(""); window.requestAnimationFrame(() => document.getElementById("mapping-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} /></div>
+      </details>
 
       {error && !detailActive && <ErrorFeedback error={error} className="mb-4" />}
 
@@ -1348,7 +1404,7 @@ export default function ProductMappingPage() {
               <p className="text-sm font-semibold">{tab === "mapping" ? "1. Pilih produk toko" : "Daftar varian pusat"}</p>
               {tab === "mapping" ? (
                 <>
-                  <SearchBox value={mapQuery} onChange={(v) => { setMapQuery(v); setShown(PAGE_STEP); }} placeholder="Cari toko, channel SKU, atau produk" />
+                  <SearchBox value={mapQuery} onChange={(v) => { setMapQuery(v); setShown(PAGE_STEP); }} placeholder="Cari toko, SKU, ID atau produk" />
                   <select aria-label="Filter toko" value={storeFilter} onChange={(event) => { setStoreFilter(event.target.value); setShown(PAGE_STEP); }} className={field}><option value="all">Semua toko</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name} · {formatPlatform(store.platform)}</option>)}</select>
                   <Segmented
                     value={listFilter}
@@ -1378,7 +1434,7 @@ export default function ProductMappingPage() {
                     <div data-testid="orphan-panel">
                       <p className="sticky top-0 z-[1] flex items-center gap-2 bg-destructive-subtle px-3 py-2 text-xs font-semibold text-destructive">
                         <AlertTriangle size={13} aria-hidden="true" />
-                        Kode Produk Pesanan Belum Terhubung (SKU) ({visibleOrphans.length})
+                        Kode pesanan belum terhubung ({visibleOrphans.length})
                       </p>
                       <div className="divide-y divide-border">
                         {visibleOrphans.slice(0, shown).map((o) => {
@@ -1402,7 +1458,7 @@ export default function ProductMappingPage() {
                               mono={isSkuOnly}
                               subtitle={
                                 <span className="flex items-center gap-1.5 truncate">
-                                  <span className="font-mono text-[11px] text-muted-foreground">{o.channelSku}</span>
+                                  <span className="font-mono text-[11px] text-muted-foreground">Kode toko · {o.channelSku}</span>
                                   <span>·</span>
                                   <span className="truncate">{o.accountLabel ?? "-"}</span>
                                 </span>

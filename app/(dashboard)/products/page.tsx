@@ -31,6 +31,7 @@ import {
 type Mapping = {
   id: string;
   channelSku: string;
+  sellerSku?: string | null;
   account: { id: string; platform: string; label: string } | null;
 };
 
@@ -52,6 +53,7 @@ type Variant = {
 };
 
 type Product = {
+  masterSku?: string | null;
   id: string;
   name: string;
   description?: string | null;
@@ -453,12 +455,6 @@ export default function MasterProductsPage() {
       return next;
     });
 
-  const mastersku = (p: Product) => {
-    if (p.variants.length === 0) return "-";
-    const first = p.variants[0].sku;
-    return p.variants.length > 1 ? `${first} +${p.variants.length - 1}` : first;
-  };
-
   const storeCount = (p: Product) =>
     new Set(p.variants.flatMap((v) => v.mappings.map((m) => m.account?.id))).size;
 
@@ -480,11 +476,11 @@ export default function MasterProductsPage() {
         <div className="px-4 sm:px-6 py-5 border-b border-border flex items-center justify-between flex-wrap gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-foreground">Katalog Pusat (Produk Master)</h1>
+              <h1 className="text-xl font-bold text-foreground">Produk Master</h1>
               <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">Data produk utama</span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-              Kelola nama produk, SKU, varian, dan hubungan toko dari satu katalog. Stok di sini adalah stok pusat yang sama dengan <a className="font-semibold underline" href="/inventory">Stok Gudang</a>; gunakan Stok Gudang untuk riwayat, stok masuk/keluar, cadangan, dan edit massal.
+              Kelola produk, SKU dan hubungan toko. Untuk mengatur jumlah stok, buka <a className="font-semibold underline" href="/inventory">Stok Varian</a>.
             </p>
           </div>
 
@@ -767,30 +763,31 @@ export default function MasterProductsPage() {
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-muted border-b border-border text-foreground font-semibold">
+          <table className="max-md:block w-full text-sm text-left">
+            <thead className="max-md:block max-md:[&_th:not(:first-child)]:hidden bg-muted border-b border-border text-foreground font-semibold">
               <tr>
                 <th className="px-5 py-3 w-10">
                   <div className="flex">
                     <input
                       type="checkbox"
                       className="w-4 h-4 rounded border-border"
+                        aria-label="Pilih semua produk di halaman ini"
                       checked={allVisibleSelected}
                       onChange={toggleAll}
                     />
                   </div>
                 </th>
                 <th className="px-5 py-3">Informasi Produk</th>
-                <th className="px-5 py-3">Kode Produk Pusat (Master SKU)</th>
-                <th className="px-5 py-3">Rentang Harga (Range Harga)</th>
+                <th className="px-5 py-3">SKU induk</th>
+                <th className="px-5 py-3">Rentang Harga</th>
                 <th className="px-5 py-3">Stok Pusat</th>
-                <th className="px-5 py-3">Mapping Marketplace</th>
+                <th className="px-5 py-3">Hubungan marketplace</th>
                 <th className="px-5 py-3">Toko Terhubung</th>
                 <th className="px-5 py-3">Waktu Dibuat / Diperbarui</th>
                 <th className="px-5 py-3">Atur</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block max-md:space-y-3 max-md:p-2">
               {loading ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-6">
@@ -818,8 +815,8 @@ export default function MasterProductsPage() {
                     {products.length === 0 ? (
                       <div className="space-y-2">
                         <p>Belum ada produk di katalog pusat pada tampilan ini.</p>
-                        <p>Mulai dengan Tambah dari TikTok Shop, atau buat draf dari tautan melalui Product Copy.</p>
-                        <a href="/products/copy" className="inline-block text-foreground underline">Tambah Produk dari Tautan (Product Copy)</a>
+                        <p>Mulai dengan Tambah dari TikTok Shop, atau buat draf dari tautan melalui Salin Produk.</p>
+                        <a href="/products/copy" className="inline-block text-foreground underline">Tambah Produk dari Tautan (Salin Produk)</a>
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -850,9 +847,9 @@ export default function MasterProductsPage() {
                     <Fragment key={product.id}>
                       <tr
                         key={product.id}
-                        className="border-b border-border hover:bg-muted/50"
+                        className="max-md:grid max-md:grid-cols-4 max-md:rounded-xl max-md:border max-md:py-2 border-b max-md:grid max-md:grid-cols-4 max-md:rounded-xl max-md:border max-md:py-2 border-border hover:bg-muted/50"
                       >
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-4 max-md:px-3 max-md:py-1 px-5 py-4 align-top pt-5">
                           <input
                             type="checkbox"
                             className="w-4 h-4 rounded border-border"
@@ -868,7 +865,7 @@ export default function MasterProductsPage() {
                           />
                         </td>
 
-                        <td className="px-5 py-4">
+                        <td className="max-md:col-span-4 max-md:px-3 max-md:py-2 px-5 py-4">
                           <div className="flex gap-3">
                             {product.imageUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
@@ -880,7 +877,7 @@ export default function MasterProductsPage() {
                             ) : (
                               <div className="w-12 h-12 bg-muted rounded object-cover shrink-0"></div>
                             )}
-                            <div className="max-w-[220px]">
+                            <div className="min-w-0 break-words md:max-w-[220px]">
                               <div className="text-foreground font-bold leading-tight flex items-center gap-2 flex-wrap">
                                 {product.name}
                                 {product.status === "draft" && (
@@ -918,15 +915,18 @@ export default function MasterProductsPage() {
                           </div>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-foreground">
-                          {mastersku(product)}
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5 text-foreground">
+                          <span className="block text-xs text-muted-foreground md:hidden">SKU induk</span>
+                          <span className="break-all">{product.masterSku || "Belum diisi"}</span>
+                          <span className="block text-xs text-muted-foreground">{product.variants.length} varian</span>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-muted-foreground whitespace-nowrap">
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5 text-muted-foreground md:whitespace-nowrap max-md:break-all">
+                          <span className="block text-xs text-muted-foreground md:hidden">Harga</span>
                           {priceRange(product)}
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-4 max-md:px-3 max-md:py-2 px-5 py-4 align-top pt-5">
                           {!isBundle(product) && product.variants.length === 1 ? (
                             <div className="grid min-w-[12rem] gap-2">
                               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -953,14 +953,16 @@ export default function MasterProductsPage() {
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-foreground">
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5 text-foreground">
+                          <span className="block text-xs text-muted-foreground md:hidden">Terhubung</span>
                           <span className="inline-flex items-center gap-1 text-foreground font-semibold">
                             <Info size={13} />
                             {totalLinks(product)}
                           </span>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5">
+                          <span className="block text-xs text-muted-foreground md:hidden">Toko</span>
                           <a
                             href="/products/mapping"
                             className="text-foreground font-semibold hover:underline"
@@ -969,9 +971,9 @@ export default function MasterProductsPage() {
                           </a>
                         </td>
 
-                        <td className="px-5 py-4 align-top pt-5 text-muted-foreground whitespace-nowrap">-</td>
+                        <td className="max-md:hidden px-5 py-4 align-top pt-5 text-muted-foreground whitespace-nowrap">-</td>
 
-                        <td className="px-5 py-4 align-top pt-5">
+                        <td className="max-md:col-span-4 max-md:flex max-md:justify-end max-md:px-3 max-md:py-2 px-5 py-4 align-top pt-5">
                           <div
                             className="relative"
                             ref={(el) => { aturRefs.current.set(product.id, el); }}
@@ -1034,20 +1036,21 @@ export default function MasterProductsPage() {
 
                       {/* Expandable sub-table per varian */}
                       {isExpanded && (
-                        <tr key={`${product.id}-detail`} className="bg-muted/70 border-b border-border">
-                          <td colSpan={9} className="px-5 py-3">
-                            <div className="rounded-xl border border-border bg-card overflow-hidden">
+                        <tr key={`${product.id}-detail`} className="max-md:block bg-muted/70 border-b border-border">
+                          <td colSpan={9} className="max-md:block max-md:overflow-x-auto max-md:px-1 px-5 py-3">
+                            <div className="rounded-xl border border-border bg-card overflow-x-auto">
                               {/* Sub-header */}
                               <div className="px-4 py-2.5 bg-muted/80 border-b border-border flex items-center justify-between flex-wrap gap-3">
                                 <span className="text-xs font-bold text-foreground">
                                   {isBundle(product) ? "Komponen" : "Varian"} {product.name}
                                 </span>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <a className="text-xs underline" href={`/products/images?q=${encodeURIComponent(product.name)}`}>Kelola gambar</a>
                                   <button
                                     onClick={() => setPriceProduct(product)}
                                     className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 border border-border text-foreground bg-card rounded-md hover:bg-muted"
                                   >
-                                    <Pencil size={12} /> Ubah harga varian
+                                    <Pencil size={12} /> Harga katalog
                                   </button>
                                 </div>
                               </div>
@@ -1076,8 +1079,8 @@ export default function MasterProductsPage() {
                                   </tbody>
                                 </table>
                               ) : (
-                              <table className="w-full text-sm text-left">
-                                <thead className="bg-muted border-b border-border text-muted-foreground font-semibold text-xs">
+                              <table className="max-md:block w-full text-sm text-left">
+                                <thead className="max-md:sr-only bg-muted border-b border-border text-muted-foreground font-semibold text-xs">
                                   <tr>
                                     <th className="px-4 py-2">Varian</th>
                                     <th className="px-4 py-2">Kode Variasi (SKU)</th>
@@ -1085,11 +1088,11 @@ export default function MasterProductsPage() {
                                     <th className="px-4 py-2 text-right">Fisik</th>
                                     <th className="px-4 py-2 text-right">Cadangan</th>
                                     <th className="px-4 py-2 text-right">Tersedia</th>
-                                    <th className="px-4 py-2">Status</th>
-                                    <th className="px-4 py-2">Produk Terkait</th>
+                                    <th className="px-4 py-2">Stok</th>
+                                    <th className="px-4 py-2">Hubungan toko</th>
                                   </tr>
                                 </thead>
-                                <tbody>
+                                <tbody className="max-md:block max-md:p-2">
                                   {product.variants.map((v) => {
                                     const l = level(v, product.threshold);
                                     const m = stockMeta[l];
@@ -1099,8 +1102,8 @@ export default function MasterProductsPage() {
                                       return label !== (v.name ?? "").trim().toLowerCase() && label !== v.sku.trim().toLowerCase();
                                     });
                                     return (
-                                      <tr key={v.id} data-testid={`catalog-variant-${v.id}`} className="border-b border-border last:border-0">
-                                        <td className="px-4 py-2.5 text-foreground font-medium">
+                                      <tr key={v.id} data-testid={`catalog-variant-${v.id}`} className="max-md:grid max-md:gap-2 max-md:rounded-xl max-md:border max-md:bg-card max-md:p-3 max-md:mb-3 border-b border-border last:border-0">
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-foreground font-medium"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Varian</span>
                                           <div className="flex min-w-0 items-center gap-2">
                                             <VariantThumbnail src={v.imageUrl} fallbackSrc={v.masterImageUrl ?? product.imageUrl} alt={v.name ?? v.sku} />
                                             <span className="min-w-0">
@@ -1113,33 +1116,32 @@ export default function MasterProductsPage() {
                                             </span>
                                           </div>
                                         </td>
-                                        <td className="px-4 py-2.5 text-foreground">{v.sku}</td>
-                                        <td className="px-4 py-2.5 text-muted-foreground">
-                                          -
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">SKU pusat</span>{v.sku}</td>
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-muted-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Harga</span>
+                                          <a className="underline" href={`/products/prices?q=${encodeURIComponent(v.sku)}`}>{v.price == null ? "Isi harga" : "Rp" + v.price.toLocaleString("id-ID")}</a>
                                         </td>
-                                        <td className="px-4 py-2.5 text-right">
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-right"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Fisik</span>
                                           <span>{v.stock.toLocaleString("id-ID")}</span>
                                         </td>
-                                        <td className="px-4 py-2.5 text-right">
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-right"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Cadangan</span>
                                           <span>{v.safetyStock.toLocaleString("id-ID")}</span>
                                         </td>
-                                        <td className="px-4 py-2.5 text-right">
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-right"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Tersedia</span>
                                           <div className="text-foreground font-semibold">{effectiveStock(v.stock, v.safetyStock)}</div>
                                           {l !== "ok" && (
                                             <StatusBadge status={l === "out" ? "out" : "low"} label={m.label} />
                                           )}
                                         </td>
-                                        <td className="px-4 py-2.5">
-                                          <a href="/inventory" className="text-xs font-semibold underline">Kelola di Stok Varian</a>
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Stok</span>
+                                          <a href={`/inventory?q=${encodeURIComponent(v.sku)}`} className="text-xs font-semibold underline">Stok Varian</a>
                                         </td>
-                                        <td className="px-4 py-2.5">
-                                          <a
-                                            href="#"
-                                            onClick={(e) => e.preventDefault()}
-                                            className="text-foreground font-semibold inline-flex items-center gap-1 text-xs hover:underline"
-                                          >
-                                            <Info size={12} /> {v.mappings.length} Produk
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Hubungan toko</span>
+                                          <a className="text-xs font-semibold underline" href={`/products/mapping?q=${encodeURIComponent(v.sku)}`}>
+                                            {v.mappings.length ? `${v.mappings.length} terhubung` : "Periksa SKU"}
                                           </a>
+                                          {v.mappings.map((m) => <p className="mt-1 break-all text-xs" key={m.id}>
+                                            {m.account?.label} · {m.account?.platform} · SKU penjual {m.sellerSku || "belum tersedia"} · ID/kode {m.channelSku}
+                                          </p>)}
                                         </td>
                                       </tr>
                                     );
@@ -1255,16 +1257,66 @@ function ModalShell({ title, children, onClose }: { title: string; children: Rea
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/40 p-4" onClick={onClose}><div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-card p-5 shadow-xl" onClick={(e) => e.stopPropagation()}><div className="mb-4 flex items-center justify-between"><h2 className="text-base font-bold text-foreground">{title}</h2><button onClick={onClose} title="Tutup" className="text-muted-foreground hover:text-foreground"><X size={17} /></button></div>{children}</div></div>;
 }
 
+function combinations(base: string, colors: string, sizes: string) {
+  const parts = (input: string) => input.split(",").map((v) => v.trim()).filter(Boolean);
+  const a = parts(colors), b = parts(sizes);
+  if (!base.trim() || (!a.length && !b.length)) return [];
+  if ((a.length || 1) * (b.length || 1) > 200) return null;
+  return (a.length ? a : [""]).flatMap(color => (b.length ? b : [""]).map(size => {
+    const tags = [color, size].filter(Boolean);
+    return { name: tags.join(" / "), sku: [base.trim().toUpperCase(), ...tags].join("-").replace(/\s+/g, "-") };
+  }));
+}
+
 function ProductFormModal({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved: (message: string) => void }) {
+  const [master, setMaster] = useState(product?.masterSku ?? "");
+  const [bulk, setBulk] = useState(false);
+  const [colors, setColors] = useState("");
+  const [sizes, setSizes] = useState("");
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const batch = combinations(master, colors, sizes);
+  const masterSku = master.trim().toUpperCase() || null;
   const [name, setName] = useState(product?.name ?? ""); const [description, setDescription] = useState(product?.description ?? ""); const [category, setCategory] = useState(product?.category ?? ""); const [threshold, setThreshold] = useState(String(product?.threshold ?? 20)); const [status, setStatus] = useState(product?.status === "draft" ? "draft" : "active"); const [sku, setSku] = useState(""); const [variantName, setVariantName] = useState(""); const [stock, setStock] = useState("0"); const [price, setPrice] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   async function submit() {
     setBusy(true); setError(null);
     try {
-      const body = product ? { name, description, category, threshold: Number(threshold), status } : { name, description, category, threshold: Number(threshold), variants: [{ sku, name: variantName, stock: Number(stock), price: price === "" ? null : Number(price) }] };
+      if (!name.trim()) throw new Error("Isi nama produk.");
+      const fields = { name, description, category, threshold: Number(threshold) };
+      const rows = bulk ? batch : [{ sku: sku.trim(), name: variantName }];
+      if (!product && !rows?.length) throw new Error(batch === null ? "Maksimal 200 kombinasi." : "Isi SKU induk dan warna atau ukuran.");
+      const variants = (rows ?? []).map((row) => ({
+        ...row, price: price === "" ? null : Number(price),
+        stock: Number(bulk ? amounts[row.sku] ?? 0 : stock),
+      }));
+      if (!product && new Set(variants.map((v) => v.sku.toLowerCase())).size !== variants.length)
+        throw new Error("Ada kombinasi SKU ganda. Periksa warna dan ukuran.");
+      const body = product ? { ...fields, status, ...(master !== (product.masterSku ?? "") ? { masterSku } : {}) }
+        : { ...fields, masterSku, variants };
       const res = await authFetch(product ? `/api/products/${product.id}` : "/api/products", { method: product ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const data = await res.json().catch(() => null); if (!res.ok) throw new Error(data?.error ?? "Gagal menyimpan produk."); onSaved(product ? "Produk master berhasil diperbarui." : "Produk master berhasil dibuat.");
     } catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan produk."); } finally { setBusy(false); }
   }
-  return <ModalShell title={product ? "Edit Produk Master" : "Tambah Produk Baru"} onClose={onClose}><div className="grid gap-3"><label className="text-xs font-semibold">Nama produk *<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Kategori<input value={category} onChange={(e) => setCategory(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><label className="text-xs font-semibold">Ambang stok<input type="number" min="0" value={threshold} onChange={(e) => setThreshold(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label></div>{product && <label className="text-xs font-semibold">Status katalog<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"><option value="active">Aktif — tampil di katalog</option><option value="draft">Draf — belum siap dipakai</option></select></label>}<label className="text-xs font-semibold">Deskripsi<textarea value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label>{!product && <div className="rounded-lg border border-border bg-muted/40 p-3"><p className="mb-2 text-xs font-bold">Varian pertama</p><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">SKU *<input value={sku} onChange={(e) => setSku(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><label className="text-xs font-semibold">Nama varian<input value={variantName} onChange={(e) => setVariantName(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><label className="text-xs font-semibold">Stok awal<input type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label><label className="text-xs font-semibold">Harga<input type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label></div></div>}{error && <FormError>{error}</FormError>}<div className="flex justify-end gap-2"><button onClick={onClose} className="rounded-md border border-border px-4 py-2 text-sm">Batal</button><button onClick={() => void submit()} disabled={busy} className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">{busy && <Loader2 size={14} className="animate-spin" />}{busy ? "Menyimpan..." : "Simpan produk"}</button></div></div></ModalShell>;
+  return <ModalShell title={product ? "Edit Produk Master" : "Tambah Produk Baru"} onClose={onClose}><div className="grid gap-3"><label className="text-xs font-semibold">Nama produk *<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Kategori<input value={category} onChange={(e) => setCategory(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><label className="text-xs font-semibold">Ambang stok<input type="number" min="0" value={threshold} onChange={(e) => setThreshold(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label></div>{product && <label className="text-xs font-semibold">Status katalog<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"><option value="active">Aktif — tampil di katalog</option><option value="draft">Draf — belum siap dipakai</option></select></label>}<label className="text-xs font-semibold">Deskripsi<textarea value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label><label className="grid gap-1 text-sm">SKU induk
+    <input className="rounded-md border bg-background p-2" maxLength={100} placeholder="MAX-DS" value={master} onChange={e => setMaster(e.target.value)} />
+    <small className="text-muted-foreground">Kode induk disimpan dalam huruf kapital. Mengubahnya tidak mengganti SKU varian lama.</small>
+  </label>
+  {!product && <section className="grid gap-3 rounded-xl border p-3 text-sm [&_input]:min-w-0 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:bg-background [&_input]:p-2">
+    <div className="flex gap-2">{["Satu varian", "Banyak varian"].map((label,i) => <button type="button" key={label} aria-pressed={bulk === Boolean(i)} onClick={() => setBulk(Boolean(i))} className="rounded-md border px-3 py-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground">{label}</button>)}</div>
+    {bulk ? <>
+      <label>Warna atau model, pisahkan dengan koma<input value={colors} placeholder="Yellow, Black" onChange={e => setColors(e.target.value)} /></label>
+      <label>Ukuran atau isi paket<input value={sizes} placeholder="M, L" onChange={e => setSizes(e.target.value)} /></label>
+      <p aria-live="polite">{batch === null ? "Maksimal 200 kombinasi." : batch.length ? batch.length + " varian · Isi stok fisik per SKU" : "Isi SKU induk dan minimal satu atribut."}</p>
+      <div className="grid max-h-56 gap-2 overflow-y-auto">{batch?.map((row,i) => <label key={i} className="grid grid-cols-[1fr_6rem] items-center gap-2">
+        <span className="break-all">{row.sku}</span><input type="number" min="0" value={amounts[row.sku] ?? "0"} onChange={e => setAmounts({...amounts, [row.sku]: e.target.value})} />
+      </label>)}</div>
+    </> : <>
+      <label>Nama varian<input value={variantName} onChange={e => setVariantName(e.target.value)} placeholder="Yellow" /></label>
+      <label>SKU varian *<input maxLength={200} value={sku} onChange={e => setSku(e.target.value)} /></label>
+      {masterSku && <button type="button" className="break-all text-left underline" onClick={() => setSku([masterSku, variantName.trim()].filter(Boolean).join("-").replace(/\s+/g,"-"))}>Gunakan kode dari SKU induk dan nama varian</button>}
+      <label>Stok fisik awal<input type="number" min="0" value={stock} onChange={e => setStock(e.target.value)} /></label>
+    </>}
+    <label>Harga katalog {bulk && "untuk semua varian"} (Rp)<input type="number" min="0" value={price} onChange={e => setPrice(e.target.value)} /></label>
+  </section>}
+  {error && <FormError>{error}</FormError>}<div className="flex justify-end gap-2"><button onClick={onClose} className="rounded-md border border-border px-4 py-2 text-sm">Batal</button><button onClick={() => void submit()} disabled={busy} className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">{busy && <Loader2 size={14} className="animate-spin" />}{busy ? "Menyimpan..." : "Simpan produk"}</button></div></div></ModalShell>;
 }
 
 function PriceModal({ product, onClose, onSaved }: { product: Product; onClose: () => void; onSaved: () => void }) {

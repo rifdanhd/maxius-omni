@@ -1,10 +1,8 @@
-import crypto from "node:crypto";
 import { prisma } from "@/lib/db/prisma";
-import { getTikTokUnmapped, type TikTokUnmappedProduct } from "@/lib/services/marketplace-tiktok.service";
-import { STOCK_REASONS } from "@/lib/services/central-stock.service";
+import { getTikTokUnmapped } from "@/lib/services/marketplace-tiktok.service";
 
 const PROMO_WORDS = new Set(["promo", "murah", "gratis", "free", "official", "ori", "original", "ready", "stok", "best", "sale"]);
-const COLOR_ALIASES: Record<string, string> = { hitam: "black", blk: "black", black: "black", putih: "white", white: "white", abu: "grey", abuabu: "grey", grey: "grey", gray: "grey", merah: "red", red: "red", biru: "blue", blue: "blue", navy: "navy", coklat: "brown", brown: "brown" };
+const COLOR_ALIASES: Record<string, string> = { kuning: "yellow", yellow: "yellow", hijau: "green", green: "green", hitam: "black", blk: "black", black: "black", putih: "white", white: "white", abu: "grey", abuabu: "grey", grey: "grey", gray: "grey", merah: "red", red: "red", biru: "blue", blue: "blue", navy: "navy", coklat: "brown", brown: "brown" };
 const SIZE_ALIASES: Record<string, string> = { kecil: "s", small: "s", sedang: "m", medium: "m", besar: "l", large: "l", xbesar: "xl", xlarge: "xl" };
 
 export type MatchBucket = "exact" | "suggested" | "review" | "new";
@@ -20,70 +18,123 @@ function tokens(value: string | null | undefined): string[] {
 function canonicalTokens(value: string | null | undefined): string[] {
   return tokens(value).map((token) => COLOR_ALIASES[token] ?? SIZE_ALIASES[token] ?? token);
 }
-function similarity(left: string | null | undefined, right: string | null | undefined): number {
-  const a = new Set(canonicalTokens(left)); const b = new Set(canonicalTokens(right));
-  if (!a.size || !b.size) return 0;
-  const overlap = [...a].filter((token) => b.has(token)).length;
-  return overlap / new Set([...a, ...b]).size;
-}
-function extractAttributes(value: string | null | undefined): { color: string | null; size: string | null } {
-  const found = canonicalTokens(value);
-  return { color: found.find((token) => Object.values(COLOR_ALIASES).includes(token)) ?? null, size: found.find((token) => /^(xs|s|m|l|xl|xxl|xxxl|[0-9]{1,2})$/.test(token)) ?? null };
-}
-function scoreMatch(source: string, candidate: string): number {
-  const base = similarity(source, candidate);
-  const a = extractAttributes(source); const b = extractAttributes(candidate);
-  return Math.min(1, base + (a.color && a.color === b.color ? 0.2 : 0) + (a.size && a.size === b.size ? 0.2 : 0));
-}
-function rowFrom(product: TikTokUnmappedProduct, sku: TikTokUnmappedProduct["skus"][number], accountId: string, accountLabel: string, candidates: Array<{ id: string; sku: string; name: string; imageUrl: string | null; stock: number }>, exactBySku: Map<string, typeof candidates[number]>): MatchRow {
-  const exact = sku.sellerSku ? exactBySku.get(sku.sellerSku.trim().toLowerCase()) : undefined;
-  const source = [product.title, sku.skuName, sku.sellerSku].filter(Boolean).join(" ");
-  const ranked = candidates.map((candidate) => ({ candidate, score: scoreMatch(source, `${candidate.name} ${candidate.sku}`) })).sort((a, b) => b.score - a.score);
-  const best = exact ? { candidate: exact, score: 1 } : ranked[0] ?? null;
-  const bucket: MatchBucket = exact ? "exact" : best && best.score >= 0.72 ? "suggested" : best && best.score >= 0.4 ? "review" : "new";
-  return { accountId, accountLabel, platformProductId: product.platformProductId, channelSku: sku.skuId, sellerSku: sku.sellerSku, title: product.title, variantName: sku.skuName ?? null, imageUrl: sku.imageUrl ?? product.imageUrl, stock: sku.stock, bucket, score: Number((best?.score ?? 0).toFixed(3)), candidate: best?.candidate ?? null };
+type Candidate = NonNullable<MatchRow["candidate"]> & { variant: string | null };
+type Source = Pick<MatchRow,"accountId"|"accountLabel"|"platformProductId"|"channelSku"|"sellerSku"|"title"|"variantName"|"imageUrl"|"stock">;
+
+function matchCatalog(candidates: Candidate[], sources: Source[]) {
+  const bySku = new Map<string, Candidate | null>();
+  const words = new Map<string, number[]>();
+  const index = candidates.map((c, i) => {
+    const key = c.sku.trim().toLowerCase();
+    bySku.set(key, bySku.has(key) ? null : c);
+    const terms = new Set(canonicalTokens([c.name,c.variant,c.sku].join(" ")));
+    for (const term of terms) {
+      const ids = words.get(term) ?? [];
+      ids.push(i);
+      words.set(term, ids);
+    }
+    return terms;
+  });
+  const frequency = new Map<string, number>();
+  for (const row of sources) {
+    const key = row.sellerSku?.trim().toLowerCase();
+    if (key) frequency.set(key, (frequency.get(key) ?? 0) + 1);
+  }
+  return sources.map((row): MatchRow => {
+    const key = row.sellerSku?.trim().toLowerCase() ?? "";
+    const exact = key ? bySku.get(key) : undefined;
+    const repeated = (frequency.get(key) ?? 0) > 1;
+    const result = (bucket: MatchBucket, score: number, candidate: Candidate | null): MatchRow =>
+      ({ ...row, bucket, score, candidate });
+    if (exact) {
+      const left = row.variantName?.trim().toLowerCase();
+      const right = exact.variant?.trim().toLowerCase();
+      const same = !repeated && left && left === right && row.title?.trim().toLowerCase() === exact.name.trim().toLowerCase();
+      return result(same ? "exact" : "review", same ? 1 : 0, exact);
+    }
+    if (exact === null) return result("review", 0, null);
+    const terms = new Set(canonicalTokens([row.title,row.variantName,row.sellerSku].join(" ")));
+    const matches = new Map<number, number>();
+    for (const term of terms) for (const id of words.get(term) ?? []) {
+      matches.set(id, (matches.get(id) ?? 0) + 1);
+    }
+    let best = 0, next = 0, choice: Candidate | null = null;
+    for (const [id, count] of matches) {
+      const score = count / (terms.size + index[id].size - count);
+      if (score > best) { next = best; best = score; choice = candidates[id]; }
+      else next = Math.max(next, score);
+    }
+    if (best < 0.4) return result(repeated ? "review" : "new", best, null);
+    if (best === next) return result("review", best, null);
+    return result(!repeated && best >= 0.72 && best - next >= 0.1 ? "suggested" : "review", best, choice);
+  });
 }
 
 export async function previewAutoMatch(businessId: string, accountId?: string): Promise<{ rows: MatchRow[]; counts: Record<MatchBucket, number> }> {
-  const [accounts, variants, unmapped] = await Promise.all([
-    prisma.platformAccount.findMany({ where: { businessId, ...(accountId ? { id: accountId } : {}), platform: { in: ["TIKTOK_SHOP", "SHOPEE"] } }, select: { id: true, label: true } }),
-    prisma.productVariant.findMany({ where: { isArchived: false, masterProduct: { businessId } }, select: { id: true, sku: true, stock: true, masterProduct: { select: { name: true, imageUrl: true } } } }),
-    getTikTokUnmapped(businessId, accountId),
-  ]);
-  const candidateRows = variants.map((v) => ({ id: v.id, sku: v.sku, name: v.masterProduct.name, imageUrl: v.masterProduct.imageUrl, stock: v.stock }));
-  const exactBySku = new Map<string, typeof candidateRows[number]>();
-  for (const candidate of candidateRows) exactBySku.set(candidate.sku.trim().toLowerCase(), candidate);
-  const rows = unmapped.filter((account) => accounts.some((item) => item.id === account.accountId)).flatMap((account) => account.unmapped.flatMap((product) => product.skus.map((sku) => rowFrom(product, sku, account.accountId, account.label, candidateRows, exactBySku))));
+  if (!accountId) throw new Error("Pilih satu toko.");
+  const account = await prisma.platformAccount.findFirst({
+    where: { id: accountId, businessId, platform: { in: ["TIKTOK_SHOP","SHOPEE"] } },
+    select: { id: true, platform: true, label: true },
+  });
+  if (!account) throw new Error("Toko tidak ditemukan.");
+  const variants = await prisma.productVariant.findMany({
+    where: { isArchived: false, masterProduct: { businessId, isActive: true, status: "active", type: "single" } },
+    select: { id: true, sku: true, stock: true, name: true, masterProduct: { select: { name: true, imageUrl: true } } },
+  });
+  const candidates = variants.map(v => ({ id:v.id, sku:v.sku, variant:v.name, name:v.masterProduct.name, imageUrl:v.masterProduct.imageUrl, stock:v.stock }));
+  const sources: Source[] = [];
+  if (account.platform === "SHOPEE") {
+    const listings = await prisma.productMapping.findMany({
+      where: { accountId, variantId: null },
+      select: { channelSku:true, platformProductId:true, sellerSku:true, platformTitle:true, variantAttributes:true, imageUrl:true, platformStock:true },
+      orderBy: { channelSku:"asc" },
+    });
+    for (const m of listings) sources.push({ accountId, accountLabel:account.label, platformProductId:m.platformProductId ?? "", channelSku:m.channelSku, sellerSku:m.sellerSku, title:m.platformTitle, variantName:m.variantAttributes, imageUrl:m.imageUrl, stock:m.platformStock ?? 0 });
+  } else {
+    const unmapped = await getTikTokUnmapped(businessId, accountId);
+    for (const store of unmapped) if (store.accountId === accountId)
+      for (const product of store.unmapped) for (const sku of product.skus)
+        if (sku.skuId) sources.push({ accountId, accountLabel:store.label, platformProductId:product.platformProductId, channelSku:sku.skuId, sellerSku:sku.sellerSku, title:product.title, variantName:sku.skuName ?? null, imageUrl:sku.imageUrl ?? product.imageUrl, stock:sku.stock });
+  }
+  const rows = matchCatalog(candidates, sources);
   const counts = { exact: 0, suggested: 0, review: 0, new: 0 } as Record<MatchBucket, number>;
   for (const row of rows) counts[row.bucket] += 1;
   return { rows, counts };
 }
 
-export async function applyAutoMatch(businessId: string, decisions: Array<{ accountId: string; channelSku: string; variantId?: string; createMaster?: boolean; masterName?: string; sku?: string; imageUrl?: string | null }>) {
+export async function applyAutoMatch(businessId: string, decisions: Array<{ accountId: string; channelSku: string; variantId?: string; expectedBucket?: MatchBucket; createMaster?: boolean; masterName?: string; sku?: string; imageUrl?: string | null }>) {
   if (!decisions.length || decisions.length > 500) throw new Error("Pilih 1–500 hasil auto-match untuk diproses.");
   const ids = [...new Set(decisions.map((d) => d.accountId))];
   const accounts = await prisma.platformAccount.findMany({ where: { id: { in: ids }, businessId }, select: { id: true } });
   if (accounts.length !== ids.length) throw new Error("Ada toko yang bukan milik brand aktif.");
+  if (ids.length !== 1) throw new Error("Pilih satu toko per proses.");
+  const preview = await previewAutoMatch(businessId, ids[0]);
+  const current = new Map(preview.rows.map(row => [row.channelSku, row]));
+  if (current.size !== preview.rows.length) throw new Error("Kode marketplace ganda. Periksa data toko.");
+  for (const d of decisions) {
+    const row = current.get(d.channelSku);
+    if (!row || (d.expectedBucket && row.bucket !== d.expectedBucket) || d.createMaster || !d.variantId || row.candidate?.id !== d.variantId)
+      throw new Error("Kandidat berubah. Muat ulang pratinjau.");
+  }
   return prisma.$transaction(async (tx) => {
-    let mapped = 0; let created = 0;
+    let mapped = 0; const created = 0;
     for (const decision of decisions) {
-      let variantId = decision.variantId;
-      if (decision.createMaster) {
-        const name = decision.masterName?.trim(); const sku = decision.sku?.trim();
-        if (!name || !sku) throw new Error("Master baru wajib memiliki nama dan SKU lokal.");
-        const duplicate = await tx.productVariant.findFirst({ where: { sku, masterProduct: { businessId } }, select: { id: true } });
-        if (duplicate) throw new Error(`SKU lokal ${sku} sudah digunakan.`);
-        const master = await tx.masterProduct.create({ data: { id: crypto.randomUUID(), businessId, name, imageUrl: decision.imageUrl?.trim() || undefined, importedFrom: "marketplace-auto-match" } });
-        const variant = await tx.productVariant.create({ data: { id: crypto.randomUUID(), masterProductId: master.id, sku, stock: 0, safetyStock: 0 } });
-        await tx.stockLedger.create({ data: { id: crypto.randomUUID(), variantId: variant.id, changeQty: 0, reason: STOCK_REASONS.INIT, referenceId: `auto-master:${decision.accountId}:${decision.channelSku}`, stockAfter: 0, note: "Master dibuat dari preview auto-match" } });
-        variantId = variant.id; created += 1;
+      const variantId = decision.variantId;
+      if (!variantId) throw new Error("Varian tujuan wajib diisi.");
+      const variant = await tx.productVariant.findFirst({ where: { id: variantId, masterProduct: { businessId, isActive:true, status:"active", type:"single" }, isArchived:false }, select:{ id:true } });
+      if (!variant) throw new Error("Varian tujuan tidak aktif.");
+      const source = current.get(decision.channelSku)!;
+      const where = { accountId: decision.accountId, channelSku: decision.channelSku };
+      const existing = await tx.productMapping.findUnique({ where: { accountId_channelSku: where }, select: { id:true, updatedAt:true, variantId:true } });
+      const data = { variantId, origin:"auto", updatedAt:new Date() };
+      if (existing) {
+        const updated = await tx.productMapping.updateMany({ where:{id:existing.id, ...where, variantId:null, updatedAt:existing.updatedAt}, data });
+        if (updated.count !== 1) throw new Error("Hubungan berubah. Muat ulang pratinjau.");
+      } else {
+        await tx.productMapping.create({ data: { ...where, ...data, sellerSku:source.sellerSku, platformProductId:source.platformProductId || null, platformTitle:source.title, variantAttributes:source.variantName } });
       }
-      if (!variantId) continue;
-      const variant = await tx.productVariant.findFirst({ where: { id: variantId, masterProduct: { businessId }, isArchived: false }, select: { id: true } });
-      if (!variant) throw new Error("Varian target tidak ditemukan atau tidak aktif.");
-      await tx.productMapping.upsert({ where: { accountId_channelSku: { accountId: decision.accountId, channelSku: decision.channelSku } }, create: { accountId: decision.accountId, channelSku: decision.channelSku, variantId, origin: "auto", updatedAt: new Date() }, update: { variantId, origin: "auto", updatedAt: new Date() } });
       mapped += 1;
     }
     return { mapped, created };
-  });
+  }, { timeout: 30000 });
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronUp, MoreHorizontal, PackageOpen, RefreshCw } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Feedback } from "@/components/ui/feedback";
@@ -126,8 +126,8 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
           {rows.map((row) => {
             const isExpanded = expanded.has(row.key);
             return (
-              <>
-                <tr key={row.key} data-testid="shopee-product-row" className="group border-b border-border last:border-0 hover:bg-muted/50">
+              <Fragment key={row.key}>
+                <tr data-testid="shopee-product-row" className="group border-b border-border last:border-0 hover:bg-muted/50">
                   <td className={cn(cell, "sticky left-0 z-10 w-14 min-w-14 bg-card group-hover:bg-muted")}><Checkbox aria-label={`Pilih ${productTitle(row)}`} checked={selected.has(row.key)} onCheckedChange={() => onToggleRow(row.key)} /></td>
                   <td className={cn(cell, "sticky left-14 z-10 max-w-xs bg-card group-hover:bg-muted")}><ProductInfo row={row} compact={compact} isExpanded={isExpanded} onExpand={() => onExpand(row.key)} /></td>
                   <td className={cn(cell, "break-all font-mono text-xs")}>{row.variantCount > 1 ? `${fmtNumber(row.variantCount)} SKU` : row.channelSku ?? "-"}</td>
@@ -146,24 +146,24 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="text-left text-[10px] text-muted-foreground uppercase tracking-wide border-b border-border">
-                            <th className="py-2 pr-4">Kode Variasi</th>
-                            <th className="py-2 pr-4">SKU Channel</th>
-                            <th className="py-2 pr-4 text-right">Stok Platform</th>
+                            <th className="py-2 pr-4">SKU penjual</th>
+                            <th className="py-2 pr-4">Kode Shopee</th>
+                            <th className="py-2 pr-4 text-right">Stok tercatat</th>
                             <th className="py-2 pr-4">Status Mapping</th>
-                            <th className="py-2 pr-4">Stok Pusat</th>
+                            <th className="py-2 pr-4">Pemetaan</th>
                             <th className="py-2">Sinkron Terakhir</th>
                           </tr>
                         </thead>
                         <tbody>
                           {row.variants.map((v) => {
-                            const variasiKode = v.sellerSku?.trim() || (v.sku?.includes(":") ? v.sku.split(":").pop() ?? v.sku : v.sku);
+                            const variasiKode = v.sellerSku?.trim() || "Belum tersedia";
                             return (
                               <tr key={v.sku} className="border-b border-border last:border-0">
                                 <td className="py-2 pr-4 text-foreground font-semibold font-mono">{variasiKode ?? "-"}</td>
                                 <td className="py-2 pr-4 text-foreground font-mono text-xs">{v.sku}</td>
                                 <td className="py-2 pr-4 text-right text-foreground">{v.stock !== null && v.stock !== undefined ? fmtNumber(v.stock) : "-"}</td>
                                 <td className="py-2 pr-4"><StatusBadge status={v.mappingStatus === "connected" ? "connected" : v.mappingStatus === "failed" ? "failed" : "unlinked"} label={mappingLabels[v.mappingStatus]} /></td>
-                                <td className="py-2 pr-4 text-right text-foreground">{fmtNumber(v.stock)}</td>
+                                <td className="py-2 pr-4"><Link className="underline" href={`/products/mapping?q=${encodeURIComponent(v.sku)}`}>Periksa SKU</Link></td>
                                 <td className="py-2 text-xs text-muted-foreground">{fmtDate(v.lastSyncedAt)}</td>
                               </tr>
                             );
@@ -173,7 +173,7 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
                     </td>
                   </tr>
                 )}
-              </>
+              </Fragment>
             );
           })}
         </tbody>
@@ -188,7 +188,13 @@ export function ShopeeProductList({ rows, selected, onToggleRow, onToggleAll, so
           <RowActions row={row} busy={busy} onDetail={onDetail} onSync={onSync} />
         </div>
         <div className="flex flex-wrap items-start justify-between gap-3"><Mapping row={row} /><div className="text-right"><p className="text-xs text-muted-foreground">Stok</p><Stock row={row} threshold={threshold} /></div></div>
-        <div className="mt-3 border-t border-border pt-3 text-xs"><StoreName row={row} /><p className="mt-2 break-all text-muted-foreground">SKU: {row.variantCount > 1 ? `${fmtNumber(row.variantCount)} SKU` : row.channelSku ?? "-"}</p><p className="mt-1 text-muted-foreground">Sinkron terakhir: {fmtDate(row.lastSyncedAt)}</p></div>
+        <div className="mt-3 border-t border-border pt-3 text-xs"><StoreName row={row} /><p className="mt-2 break-all text-muted-foreground">Kode Shopee: {row.variantCount > 1 ? `${fmtNumber(row.variantCount)} SKU` : row.channelSku ?? "-"}</p><p className="mt-1 text-muted-foreground">Sinkron terakhir: {fmtDate(row.lastSyncedAt)}</p></div>
+        {row.variants.length > 0 && <details className="mt-2 text-xs">
+          <summary className="cursor-pointer py-2 font-medium">Periksa SKU per varian</summary>
+          {row.variants.map((v) => <Link key={v.sku} href={`/products/mapping?q=${encodeURIComponent(v.sku)}`} className="block break-all border-t py-2">
+            SKU penjual · {v.sellerSku || "Belum tersedia"}<br />Kode Shopee · {v.sku}<br /><span className="underline">{mappingLabels[v.mappingStatus]} · Periksa</span>
+          </Link>)}
+        </details>}
       </article>)}
     </div>
   </>;
@@ -203,7 +209,7 @@ export function ShopeeProductDetail({ row, onClose, threshold, returnFocus }: { 
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3">
         <dt className="text-muted-foreground">Toko</dt><dd><StoreName row={row} /></dd>
         <dt className="text-muted-foreground">ID produk</dt><dd className="break-all font-mono">{row.platformProductId ?? "Belum tersedia"}</dd>
-        <dt className="text-muted-foreground">SKU</dt><dd className="break-all">{row.channelSku ?? `${fmtNumber(row.variantCount)} SKU per varian`}</dd>
+        <dt className="text-muted-foreground">Kode Shopee</dt><dd className="break-all">{row.channelSku ?? `${fmtNumber(row.variantCount)} SKU per varian`}</dd>
         <dt className="text-muted-foreground">Jumlah varian</dt><dd>{fmtNumber(row.variantCount)}</dd>
         <dt className="text-muted-foreground">Sinkron terakhir</dt><dd>{fmtDate(row.lastSyncedAt)}</dd>
       </dl>

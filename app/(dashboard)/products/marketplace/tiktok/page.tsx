@@ -706,15 +706,15 @@ export default function TikTokMarketplacePage() {
             Produk Marketplace › TikTok Shop
           </p>
           <h1 className="text-xl font-bold text-foreground">Produk TikTok Shop</h1>
-          <p className="mt-1 text-sm text-muted-foreground max-w-2xl">Periksa produk yang dijual di TikTok Shop dan hubungannya dengan katalog pusat; mulai dengan menghubungkan toko di Pengaturan Toko, lalu Perbarui Data dan periksa produk Belum Terhubung untuk memilih variasi stok pusat.</p>
+          <p className="mt-1 text-sm text-muted-foreground max-w-2xl">Perbarui data, pilih Belum Terhubung, lalu cocokkan tiap varian dengan SKU pusat.</p>
           <p className="mt-1 text-xs text-muted-foreground">Menampilkan listing aktif di TikTok Shop. Produk belum terhubung dapat dipetakan ke katalog pusat; draf dan arsip tidak ditambahkan otomatis.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-muted-foreground">
             {lastSyncedAt ? (
-              <>Terakhir sync <b className="text-foreground">{fmtDate(lastSyncedAt)}</b></>
+              <>Sinkronisasi terakhir <b className="text-foreground">{fmtDate(lastSyncedAt)}</b></>
             ) : (
-              "Belum pernah sync"
+              "Belum pernah disinkronkan"
             )}
           </span>
           <button
@@ -1226,7 +1226,7 @@ export default function TikTokMarketplacePage() {
 
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs mb-3">
                     <div className="flex flex-col gap-1">
-                      <span className="text-muted-foreground">SKU Channel</span>
+                      <span className="text-muted-foreground">Kode TikTok</span>
                       <span className="font-mono font-semibold text-foreground truncate" title={row.channelSku ?? undefined}>{row.channelSku ?? "-"}</span>
                     </div>
                     <div className="flex flex-col gap-1">
@@ -1329,10 +1329,10 @@ export default function TikTokMarketplacePage() {
                         <table className="w-full text-sm text-left">
                           <thead>
                             <tr className="text-left text-[10px] text-muted-foreground uppercase tracking-wide border-b border-border">
-                              <th className="py-2 pr-4">SKU Lokal</th>
+                              <th className="py-2 pr-4">SKU pusat</th>
                               <th className="py-2 pr-4">Atribut</th>
                               <th className="py-2 pr-4">SKU Penjual</th>
-                              <th className="py-2 pr-4">SKU Channel</th>
+                              <th className="py-2 pr-4">Kode TikTok</th>
                               <th className="py-2 pr-4">Harga</th>
                               <th className="py-2 pr-4">Stok</th>
                               <th className="py-2">Status Platform</th>
@@ -1543,8 +1543,8 @@ function MapUnmappedModal({
   const [name, setName] = useState(
     target.sku.skuName || target.sku.sellerSku || target.product.title || ""
   );
-  const [sku, setSku] = useState(target.sku.sellerSku ?? target.sku.skuId);
-  const [stock, setStock] = useState(String(target.sku.stock));
+  const [sku, setSku] = useState("");
+  const [stock, setStock] = useState("0");
   const [price, setPrice] = useState(target.sku.price !== null ? String(target.sku.price) : "");
   const [imageUrl, setImageUrl] = useState(target.sku.imageUrl || target.product.imageUrl || "");
   const [saving, setSaving] = useState(false);
@@ -1584,14 +1584,14 @@ function MapUnmappedModal({
       const body: Record<string, unknown> = {
         accountId: target.accountId,
         channelSku,
-        channelSkuAliases: target.sku.sellerSku ? [target.sku.sellerSku] : [],
+        sellerSku: target.sku.sellerSku?.trim() || undefined,
       };
       if (mode === "existing") {
         if (!variantId) throw new Error("Pilih varian tujuan dulu.");
         body.variantId = variantId;
       } else {
-        if (!sku.trim()) throw new Error("SKU lokal wajib diisi.");
-        body.sku = sku.trim();
+        if (!sku.trim()) throw new Error("SKU pusat wajib diisi.");
+        body.internalSku = sku.trim();
         const stockNum = Number(stock);
         if (!Number.isInteger(stockNum) || stockNum < 0) throw new Error("Stok harus bilangan bulat >= 0.");
         body.stock = stockNum;
@@ -1616,8 +1616,12 @@ function MapUnmappedModal({
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? "Gagal menyimpan mapping.");
+      if (data?.reviewRequired) {
+        setError("Hubungan perlu ditinjau di Hubungkan SKU. Stok belum digabung.");
+        return;
+      }
       if (data?.stockWarnings?.length) notify("warning", `Mapping tersimpan. Stok pesanan berikut perlu ditinjau:\n${data.stockWarnings.slice(0, 10).join("\n")}`);
-      onMapped(target.accountId, target.product.platformProductId, channelSku, `"${channelSku}" → ${sku.trim() || variantId}`);
+      onMapped(target.accountId, target.product.platformProductId, channelSku, `"${channelSku}" → ${mode === "existing" ? masters.flatMap((m) => m.variants).find((v) => v.id === variantId)?.sku ?? variantId : sku.trim()}`);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal menyimpan mapping.");
@@ -1654,7 +1658,7 @@ function MapUnmappedModal({
             </h3>
             <p className="text-[11px] text-muted-foreground truncate">{target.product.title} · {target.accountLabel}</p>
             <p className="text-[11px] text-muted-foreground">
-              SKU: <span className="font-mono font-semibold text-foreground">{channelSku}</span> · stok {fmtNumber(target.sku.stock)} · {fmtPrice(target.sku.price)}
+              SKU penjual · {target.sku.sellerSku || "Belum tersedia"}<br />Kode TikTok · <span className="break-all font-mono font-semibold text-foreground">{channelSku}</span> · stok {fmtNumber(target.sku.stock)} · {fmtPrice(target.sku.price)}
             </p>
           </div>
         </div>
@@ -1743,15 +1747,15 @@ function MapUnmappedModal({
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 <label className="text-xs font-semibold text-foreground flex flex-col gap-1">
-                  SKU lokal
-                  <input
+                  SKU pusat baru
+                  <input maxLength={200} placeholder="MAX-DS-Yellow"
                     value={sku}
                     onChange={(e) => setSku(e.target.value)}
                     className="border border-border rounded-md px-2 py-2 text-sm font-mono font-normal outline-none"
                   />
                 </label>
                 <label className="text-xs font-semibold text-foreground flex flex-col gap-1">
-                  Stok fisik awal
+                  Stok fisik awal (sesuai hitungan gudang)
                   <input
                     type="number"
                     min={0}
@@ -2042,10 +2046,10 @@ function FragmentRow({
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-[10px] text-muted-foreground uppercase tracking-wide border-b border-border">
-                  <th className="py-2 pr-4">SKU Lokal</th>
+                  <th className="py-2 pr-4">SKU pusat</th>
                   <th className="py-2 pr-4">Atribut</th>
                   <th className="py-2 pr-4">SKU Penjual</th>
-                  <th className="py-2 pr-4">SKU Channel</th>
+                  <th className="py-2 pr-4">Kode TikTok</th>
                   <th className="py-2 pr-4">Harga</th>
                   <th className="py-2 pr-4">Stok</th>
                   <th className="py-2 pr-4">Status Platform</th>
