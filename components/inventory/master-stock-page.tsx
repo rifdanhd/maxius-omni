@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -235,6 +237,7 @@ export default function MasterStockPage() {
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-5 p-4 pb-28 md:p-8 md:pb-28">
+      <CatalogNav current="/inventory" />
       {/* ───────── Header halaman ───────── */}
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -300,9 +303,9 @@ export default function MasterStockPage() {
               type="button"
               onClick={() => filter("tab", id)}
               aria-pressed={active}
-              className={`rounded-xl border p-3 text-left transition-colors hover:bg-muted/40 sm:p-4 ${
+              className={`rounded-2xl border p-3 text-left shadow-sm transition-colors hover:bg-muted/40 sm:p-4 ${
                 alert ? "border-destructive/20 bg-destructive-subtle/40" : "border-border bg-card"
-              } ${active ? "ring-1 ring-primary/30" : ""}`}
+              } ${active ? "ring-2 ring-primary bg-primary/5 shadow-sm" : ""}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className={`text-xs font-medium ${alert ? "text-destructive" : "text-muted-foreground"}`}>{label}</span>
@@ -310,7 +313,7 @@ export default function MasterStockPage() {
                   <Icon className="size-4" aria-hidden="true" />
                 </span>
               </div>
-              <p className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${alert ? "text-destructive" : "text-foreground"}`}>{value === null ? "…" : fmt(value)}</p>
+              <p className={`mt-3 text-3xl font-bold tabular-nums tracking-tight ${alert ? "text-destructive" : "text-foreground"}`}>{value === null ? "…" : fmt(value)}</p>
             </button>
           );
         })}

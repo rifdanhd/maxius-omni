@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { useEffect, useState, useMemo } from "react";
 import {
   AlertCircle,
@@ -212,6 +214,7 @@ export default function SyncMismatchPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 md:p-8">
+      <CatalogNav current="/inventory/mismatch" />
       {/* Header Halaman */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>

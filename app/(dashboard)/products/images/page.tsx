@@ -1,4 +1,6 @@
 "use client";
+
+import { CatalogNav } from "@/components/inventory/catalog-nav";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { GalleryBulkDialog } from "@/components/inventory/gallery-bulk-dialog";
 
@@ -611,11 +613,12 @@ export default function KelolaGambarPage() {
 
   return (
     <div className="p-4 md:p-8">
-      <div className="bg-card border border-border rounded-xl shadow-sm">
+      <CatalogNav current="/products/images" />
+      <div className="bg-card border border-border rounded-2xl shadow-sm">
         {/* Header */}
-        <div className="px-6 py-5 border-b border-border flex items-center justify-between flex-wrap gap-3">
+        <div className="px-6 py-5 rounded-t-2xl bg-gradient-to-r from-primary/10 via-card to-card border-b border-border flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Kelola Gambar</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Kelola Gambar</h1>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
               Pilih produk, unggah foto lalu tentukan sampul. Foto hanya berubah di katalog pusat. Periksa sendiri kesesuaian foto tiap varian.
             </p>

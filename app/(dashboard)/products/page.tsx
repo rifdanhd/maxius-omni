@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { ErrorFeedback, FormError } from "@/components/ui/feedback";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { VariantThumbnail } from "@/components/ui/variant-thumbnail";
@@ -439,6 +441,8 @@ export default function MasterProductsPage() {
       return next;
     });
 
+  const visibleVariants = filtered.flatMap(p => p.variants);
+  const openAll = filtered.length > 0 && filtered.every(p => expanded.has(p.id));
   const allVisibleSelected =
     filtered.length > 0 && filtered.every((p) => selected.has(p.id));
 
@@ -470,12 +474,13 @@ export default function MasterProductsPage() {
 
   return (
     <div className="p-4 md:p-8">
-      <div className="bg-card border border-border rounded-xl shadow-sm">
+      <CatalogNav current="/products" />
+      <div className="bg-card border border-border rounded-2xl shadow-sm">
         {/* Header Title */}
-        <div className="px-4 sm:px-6 py-5 border-b border-border flex items-center justify-between flex-wrap gap-3">
+        <div className="px-4 sm:px-6 py-5 rounded-t-2xl bg-gradient-to-r from-primary/10 via-card to-card border-b border-border flex items-center justify-between flex-wrap gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-foreground">Produk Master</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">Produk Master</h1>
               <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">Data produk utama</span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
@@ -507,7 +512,7 @@ export default function MasterProductsPage() {
                         <span className="ml-1 px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-bold">
                         </span>
                       </span>
-                      <span className="block text-[11px] text-muted-foreground">Buat produk satuan manual</span>
+                      <span className="block text-[11px] text-muted-foreground">Buat SKU otomatis dari warna dan ukuran</span>
                     </span>
                   </button>
                   <button
@@ -556,6 +561,24 @@ export default function MasterProductsPage() {
           </div>
         </div>
 
+        <section aria-label="Ringkasan katalog" className="grid grid-cols-2 gap-2 border-b border-border p-3 sm:gap-3 sm:p-5 lg:grid-cols-4">
+          {[
+            ["Produk dalam hasil", total],
+            ["Varian di halaman ini", visibleVariants.length],
+            ["Varian tanpa toko di halaman ini", visibleVariants.filter(v => !v.mappings.length).length],
+            ["Tanpa foto di halaman ini", filtered.filter(p => !p.imageUrl).length],
+          ].map(([title,value],i) => <div key={title} className={`rounded-xl border border-border p-3 sm:p-4 ${i===0 ? "bg-primary/10" : "bg-muted/40"}`}>
+            <p className="text-xs font-medium text-muted-foreground">{title}</p>
+            <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums">{loading ? "…" : error ? "—" : value.toLocaleString("id-ID")}</p>
+          </div>)}
+        </section>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 text-sm">
+          <span className="font-semibold">Daftar produk</span>
+          <button type="button" disabled={loading || !filtered.length} className="min-h-10 rounded-lg border border-border px-3 font-semibold hover:bg-muted disabled:opacity-50"
+            onClick={() => setExpanded(new Set(openAll ? [] : filtered.map(p => p.id)))}>
+            {openAll ? "Tutup semua varian" : "Buka semua varian di halaman ini"}
+          </button>
+        </div>
         {/* Tabs */}
         <div className="flex items-center overflow-x-auto border-b border-border px-2">
           {tabs.map((tab) => (
@@ -871,10 +894,10 @@ export default function MasterProductsPage() {
                               <img
                                 src={product.imageUrl}
                                 alt={product.name}
-                                className="w-12 h-12 rounded object-cover shrink-0 bg-muted"
+                                className="size-16 rounded-xl object-cover shrink-0 bg-muted"
                               />
                             ) : (
-                              <div className="w-12 h-12 bg-muted rounded object-cover shrink-0"></div>
+                              <div className="size-16 bg-muted rounded-xl object-cover shrink-0"></div>
                             )}
                             <div className="min-w-0 break-words md:max-w-[220px]">
                               <div className="text-foreground font-bold leading-tight flex items-center gap-2 flex-wrap">
@@ -1512,7 +1535,7 @@ function BundleModal({
               <img
                 src={imageUrl.trim()}
                 alt="Pratinjau gambar bundle"
-                className="w-12 h-12 rounded object-cover bg-muted"
+                className="size-16 rounded-xl object-cover bg-muted"
                 onError={(e) => {
                   (e.target as HTMLImageElement).style.display = "none";
                 }}

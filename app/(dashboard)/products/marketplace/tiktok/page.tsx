@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { FormError, ErrorFeedback } from "@/components/ui/feedback";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { notify } from "@/components/ui/notify";
@@ -700,12 +702,10 @@ export default function TikTokMarketplacePage() {
         </div>
       )}
 
+      <CatalogNav current="/products/marketplace/tiktok" />
       <div className="mb-5 flex items-center justify-between flex-wrap gap-3">
         <div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">
-            Produk Marketplace › TikTok Shop
-          </p>
-          <h1 className="text-xl font-bold text-foreground">Produk TikTok Shop</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Produk TikTok Shop</h1>
           <p className="mt-1 text-sm text-muted-foreground max-w-2xl">Perbarui data, pilih Belum Terhubung, lalu cocokkan tiap varian dengan SKU pusat.</p>
           <p className="mt-1 text-xs text-muted-foreground">Menampilkan listing aktif di TikTok Shop. Produk belum terhubung dapat dipetakan ke katalog pusat; draf dan arsip tidak ditambahkan otomatis.</p>
         </div>
@@ -748,7 +748,7 @@ export default function TikTokMarketplacePage() {
       </div>
 
       {/* Tabs */}
-      <div className="mb-4 flex items-center gap-2 flex-wrap">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {(Object.keys(counts) as TabKey[]).map((key) => {
           const label = {
             all: "Semua Produk",
@@ -766,21 +766,12 @@ export default function TikTokMarketplacePage() {
             <button
               key={key}
               onClick={() => switchTab(key)}
-              className={`px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 border transition-colors ${
-                active
-                  ? "bg-primary text-primary-foreground border-transparent"
-                  : "bg-card text-foreground border-border hover:bg-muted"
-              }`}
-            >
-              {label}
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                  active ? "bg-card/20 text-primary-foreground" : "bg-muted text-muted-foreground"
-                }`}
+              aria-pressed={active}
+                className={`flex min-w-0 flex-col justify-between gap-1 rounded-xl border p-3 text-left text-xs font-medium transition-colors ${active ? "border-primary bg-primary/10 text-foreground ring-1 ring-primary" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}
               >
-                {counts[key] ?? 0}
-              </span>
-            </button>
+                {label}
+                <span className="text-xl font-bold tracking-tight text-foreground tabular-nums">{loading ? "…" : error ? "—" : (counts[key] ?? 0).toLocaleString("id-ID")}</span>
+              </button>
           );
         })}
       </div>
@@ -925,7 +916,7 @@ export default function TikTokMarketplacePage() {
         </div>
       )}
 
-      <div className="bg-card border border-border rounded-xl shadow-sm">
+      <div className="bg-card border border-border rounded-2xl shadow-sm">
         {/* Toolbar */}
         <div className="p-4 border-b border-border flex items-center gap-3 flex-wrap">
           <div className="relative w-80">

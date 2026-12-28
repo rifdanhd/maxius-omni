@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { ErrorFeedback } from "@/components/ui/feedback";
 import { notify } from "@/components/ui/notify";
 import { useState } from "react";
@@ -257,11 +259,9 @@ export default function ProductCopyPage() {
 
   return (
     <div className="p-4 md:p-8">
+      <CatalogNav current="/products/copy" />
       <div className="mb-5">
-        <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">
-          Katalog Pusat
-        </p>
-        <h1 className="text-xl font-bold text-foreground">Salin Produk</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Salin Produk</h1>
       </div>
 
       <ol aria-label="Langkah Product Copy" className="mb-4 grid gap-2 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-3">{["1. Tempel tautan atau isi manual", "2. Periksa produk dan varian", "3. Simpan dan buka draf"].map((step) => <li key={step} className="font-medium">{step}</li>)}</ol>
@@ -286,7 +286,7 @@ export default function ProductCopyPage() {
 
       {mode === "input" && (
         <div className="max-w-2xl">
-          <div className="bg-card border border-border rounded-xl shadow-sm p-6">
+          <div className="bg-card border border-border rounded-2xl shadow-sm p-6">
             <label className="font-semibold text-foreground text-sm flex items-center gap-1.5 mb-1.5">
               <Link2 size={15} /> Tautan Halaman Produk (URL)
             </label>
@@ -328,7 +328,7 @@ export default function ProductCopyPage() {
       {(mode === "preview" || mode === "manual") && (
         <div className="relative">
           {backButton}
-          <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
+          <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
             {/* Cover / form */}
             <div className="p-6">
               {/* Preview hasil scrape */}

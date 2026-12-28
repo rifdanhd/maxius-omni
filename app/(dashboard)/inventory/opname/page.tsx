@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
@@ -147,6 +149,7 @@ export default function StockOpnamePage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 md:p-8">
+      <CatalogNav current="/inventory/opname" />
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>

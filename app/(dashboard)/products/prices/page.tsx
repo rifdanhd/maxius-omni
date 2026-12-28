@@ -1,5 +1,7 @@
 "use client";
 
+import { CatalogNav } from "@/components/inventory/catalog-nav";
+
 import { FormError, ErrorFeedback } from "@/components/ui/feedback";
 import { notify } from "@/components/ui/notify";
 import { confirmAction } from "@/components/ui/confirm-action";
@@ -706,11 +708,12 @@ export default function KelolaHargaPage() {
 
   return (
     <div className="p-4 md:p-8">
-      <div className="bg-card border border-border rounded-xl shadow-sm">
+      <CatalogNav current="/products/prices" />
+      <div className="bg-card border border-border rounded-2xl shadow-sm">
         {/* Header */}
-        <div className="px-6 py-5 border-b border-border flex items-center justify-between flex-wrap gap-3">
+        <div className="px-6 py-5 rounded-t-2xl bg-gradient-to-r from-primary/10 via-card to-card border-b border-border flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-xl font-bold text-foreground">Kelola Harga</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">Kelola Harga</h1>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
               Cari SKU pusat, lalu pilih ikon pensil untuk meninjau perubahan harga.
             </p>

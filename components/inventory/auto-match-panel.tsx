@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { VariantThumbnail } from "@/components/ui/variant-thumbnail";
 import { Button } from "@/components/ui/button";
 import { authFetch } from "@/lib/utils/api-client";
 import { Eye, Link2, RefreshCw, Sparkles } from "lucide-react";
@@ -98,13 +99,33 @@ export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
       </div>
       {bucket === "new" && <a className="block text-sm underline" href="/products">Buka Produk Master untuk membuat varian</a>}
       {!visible.length && <p className="text-sm">Tidak ada kandidat dalam kelompok ini. Periksa kelompok lain atau ubah pencarian.</p>}
-      {visible.map(row => <label className="grid items-center gap-3 rounded-xl border p-3 text-sm sm:grid-cols-[auto_1fr_1fr]" key={key(row)}>
-        <input type="checkbox" disabled={!row.candidate} checked={!!selected[key(row)]} onChange={e => setSelected({...selected,[key(row)]:e.target.checked})} />
-        <span className="break-words">{row.title} · {row.variantName || "Atribut belum tersedia"}<small className="block break-all">SKU penjual {row.sellerSku || "—"} · Kode {row.channelSku}</small></span>
-        <span className="break-words">{row.candidate ? row.candidate.name : "Periksa di Produk Master"}{row.candidate && <>
-          <strong className="block break-all">Pusat · {row.candidate.variant || "Varian tidak tercantum"} · {row.candidate.sku}</strong>
-          {(uses.get(row.candidate.id) ?? 0) > 1 && <small className="block text-destructive">Kandidat yang sama muncul pada {uses.get(row.candidate.id)} baris. Periksa warna, ukuran dan isi paket.</small>}
-        </>}</span>
+      {visible.map(row => <label key={key(row)} className="grid min-w-0 cursor-pointer items-center gap-3 rounded-2xl border border-border p-3 text-sm transition-colors hover:border-primary/50 has-[:checked]:border-primary has-[:checked]:bg-primary/5 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
+        <span className="flex items-center gap-2">
+          <input type="checkbox" className="size-5 accent-orange-700" aria-label={`Pilih ${row.channelSku}`} disabled={!row.candidate} checked={!!selected[key(row)]} onChange={e => setSelected({...selected,[key(row)]:e.target.checked})} />
+          <small className="sm:hidden">{row.candidate ? "Pilih pasangan" : "Belum bisa dipilih"}</small>
+        </span>
+        <span className="flex min-w-0 items-start gap-3">
+          <VariantThumbnail src={row.imageUrl} alt="" size={56} />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <small className="block font-semibold text-muted-foreground">{row.accountLabel} · Produk toko</small>
+            {row.title || "Tanpa judul"}
+            <strong className="my-1 block">{row.variantName || "Atribut belum tersedia"}</strong>
+            <small className="block">SKU penjual {row.sellerSku || "kosong"}</small>
+            <small className="block text-muted-foreground">Kode {row.channelSku}</small>
+          </span>
+        </span>
+        <span className="flex min-w-0 items-start gap-3 rounded-xl bg-muted/60 p-3">
+          <VariantThumbnail src={row.candidate?.imageUrl} alt="" size={56} />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <small className="block font-semibold text-muted-foreground">Katalog pusat · {labels[row.bucket]}</small>
+            {row.candidate ? <>
+              {row.candidate.name}
+              <strong className="my-1 block">{row.candidate.variant || "Varian tidak tercantum"}</strong>
+              <code className="text-xs">{row.candidate.sku}</code>
+              {(uses.get(row.candidate.id) ?? 0) > 1 && <small className="mt-2 block font-medium text-destructive">Kandidat ini muncul pada {uses.get(row.candidate.id)} baris. Cek warna, ukuran dan isi paket.</small>}
+            </> : "Periksa varian di Produk Master"}
+          </span>
+        </span>
       </label>)}
     </fieldset>}
   </section>;
