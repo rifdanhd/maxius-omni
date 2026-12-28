@@ -3,7 +3,7 @@ import { Boxes, Box, Link2, Images, Tags, Copy, Store, Warehouse, History, Setti
 
 const sections: { title: string; links: [string, string, LucideIcon][] }[] = [
   { title: "Katalog pusat", links: [
-    ["/products", "Produk Master", Box], ["/products/mapping", "Hubungkan SKU", Link2],
+    ["/products", "Produk Master", Box], ["/products/mapping", "Hubungkan Produk", Link2],
     ["/products/prices", "Harga", Tags], ["/products/images", "Gambar", Images], ["/products/copy", "Salin produk", Copy],
   ] },
   { title: "Marketplace", links: [
