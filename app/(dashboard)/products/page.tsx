@@ -53,7 +53,6 @@ type Variant = {
 };
 
 type Product = {
-  masterSku?: string | null;
   id: string;
   name: string;
   description?: string | null;
@@ -778,7 +777,7 @@ export default function MasterProductsPage() {
                   </div>
                 </th>
                 <th className="px-5 py-3">Informasi Produk</th>
-                <th className="px-5 py-3">SKU induk</th>
+                <th className="px-5 py-3">SKU varian</th>
                 <th className="px-5 py-3">Rentang Harga</th>
                 <th className="px-5 py-3">Stok Pusat</th>
                 <th className="px-5 py-3">Hubungan marketplace</th>
@@ -916,8 +915,8 @@ export default function MasterProductsPage() {
                         </td>
 
                         <td className="max-md:col-span-2 max-md:min-w-0 max-md:px-3 max-md:py-1.5 px-5 py-4 align-top pt-5 text-foreground">
-                          <span className="block text-xs text-muted-foreground md:hidden">SKU induk</span>
-                          <span className="break-all">{product.masterSku || "Belum diisi"}</span>
+                          <span className="block text-xs text-muted-foreground md:hidden">SKU varian</span>
+                          <span className="break-all">{product.variants[0]?.sku || "Belum ada varian"}{product.variants.length > 1 ? ` +${product.variants.length - 1}` : ""}</span>
                           <span className="block text-xs text-muted-foreground">{product.variants.length} varian</span>
                         </td>
 
@@ -1269,13 +1268,13 @@ function combinations(base: string, colors: string, sizes: string) {
 }
 
 function ProductFormModal({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved: (message: string) => void }) {
-  const [master, setMaster] = useState(product?.masterSku ?? "");
+  const [master, setMaster] = useState("");
   const [bulk, setBulk] = useState(false);
   const [colors, setColors] = useState("");
   const [sizes, setSizes] = useState("");
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const batch = combinations(master, colors, sizes);
-  const masterSku = master.trim().toUpperCase() || null;
+  const prefixSku = master.trim().toUpperCase() || null;
   const [name, setName] = useState(product?.name ?? ""); const [description, setDescription] = useState(product?.description ?? ""); const [category, setCategory] = useState(product?.category ?? ""); const [threshold, setThreshold] = useState(String(product?.threshold ?? 20)); const [status, setStatus] = useState(product?.status === "draft" ? "draft" : "active"); const [sku, setSku] = useState(""); const [variantName, setVariantName] = useState(""); const [stock, setStock] = useState("0"); const [price, setPrice] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   async function submit() {
     setBusy(true); setError(null);
@@ -1283,35 +1282,35 @@ function ProductFormModal({ product, onClose, onSaved }: { product: Product | nu
       if (!name.trim()) throw new Error("Isi nama produk.");
       const fields = { name, description, category, threshold: Number(threshold) };
       const rows = bulk ? batch : [{ sku: sku.trim(), name: variantName }];
-      if (!product && !rows?.length) throw new Error(batch === null ? "Maksimal 200 kombinasi." : "Isi SKU induk dan warna atau ukuran.");
+      if (!product && !rows?.length) throw new Error(batch === null ? "Maksimal 200 kombinasi." : "Isi kode dasar dan warna atau ukuran.");
       const variants = (rows ?? []).map((row) => ({
         ...row, price: price === "" ? null : Number(price),
         stock: Number(bulk ? amounts[row.sku] ?? 0 : stock),
       }));
       if (!product && new Set(variants.map((v) => v.sku.toLowerCase())).size !== variants.length)
         throw new Error("Ada kombinasi SKU ganda. Periksa warna dan ukuran.");
-      const body = product ? { ...fields, status, ...(master !== (product.masterSku ?? "") ? { masterSku } : {}) }
-        : { ...fields, masterSku, variants };
+      const body = product ? { ...fields, status }
+        : { ...fields, variants };
       const res = await authFetch(product ? `/api/products/${product.id}` : "/api/products", { method: product ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const data = await res.json().catch(() => null); if (!res.ok) throw new Error(data?.error ?? "Gagal menyimpan produk."); onSaved(product ? "Produk master berhasil diperbarui." : "Produk master berhasil dibuat.");
     } catch (e) { setError(e instanceof Error ? e.message : "Gagal menyimpan produk."); } finally { setBusy(false); }
   }
-  return <ModalShell title={product ? "Edit Produk Master" : "Tambah Produk Baru"} onClose={onClose}><div className="grid gap-3"><label className="text-xs font-semibold">Nama produk *<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Kategori<input value={category} onChange={(e) => setCategory(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><label className="text-xs font-semibold">Ambang stok<input type="number" min="0" value={threshold} onChange={(e) => setThreshold(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label></div>{product && <label className="text-xs font-semibold">Status katalog<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"><option value="active">Aktif — tampil di katalog</option><option value="draft">Draf — belum siap dipakai</option></select></label>}<label className="text-xs font-semibold">Deskripsi<textarea value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label><label className="grid gap-1 text-sm">SKU induk
+  return <ModalShell title={product ? "Edit Produk Master" : "Tambah Produk Baru"} onClose={onClose}><div className="grid gap-3"><label className="text-xs font-semibold">Nama produk *<input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Kategori<input value={category} onChange={(e) => setCategory(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label><label className="text-xs font-semibold">Ambang stok<input type="number" min="0" value={threshold} onChange={(e) => setThreshold(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal" /></label></div>{product && <label className="text-xs font-semibold">Status katalog<select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-normal"><option value="active">Aktif — tampil di katalog</option><option value="draft">Draf — belum siap dipakai</option></select></label>}<label className="text-xs font-semibold">Deskripsi<textarea value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-normal" /></label>{!product && <label className="grid gap-1 text-sm">Kode dasar SKU
     <input className="rounded-md border bg-background p-2" maxLength={100} placeholder="MAX-DS" value={master} onChange={e => setMaster(e.target.value)} />
-    <small className="text-muted-foreground">Kode induk disimpan dalam huruf kapital. Mengubahnya tidak mengganti SKU varian lama.</small>
-  </label>
+    <small className="text-muted-foreground">Kode dasar dipakai untuk membentuk SKU varian, misalnya MAX-DS-Yellow. Hanya SKU varian yang disimpan.</small>
+  </label>}
   {!product && <section className="grid gap-3 rounded-xl border p-3 text-sm [&_input]:min-w-0 [&_input]:w-full [&_input]:rounded-md [&_input]:border [&_input]:bg-background [&_input]:p-2">
     <div className="flex gap-2">{["Satu varian", "Banyak varian"].map((label,i) => <button type="button" key={label} aria-pressed={bulk === Boolean(i)} onClick={() => setBulk(Boolean(i))} className="rounded-md border px-3 py-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground">{label}</button>)}</div>
     {bulk ? <>
       <label>Warna atau model, pisahkan dengan koma<input value={colors} placeholder="Yellow, Black" onChange={e => setColors(e.target.value)} /></label>
       <label>Ukuran atau isi paket<input value={sizes} placeholder="M, L" onChange={e => setSizes(e.target.value)} /></label>
-      <p aria-live="polite">{batch === null ? "Maksimal 200 kombinasi." : batch.length ? batch.length + " varian · Isi stok fisik per SKU" : "Isi SKU induk dan minimal satu atribut."}</p>
+      <p aria-live="polite">{batch === null ? "Maksimal 200 kombinasi." : batch.length ? batch.length + " varian · Isi stok fisik per SKU" : "Isi kode dasar dan minimal satu atribut."}</p>
       <div className="grid max-h-56 gap-2 overflow-y-auto">{batch?.map((row,i) => <label key={i} className="grid grid-cols-[1fr_6rem] items-center gap-2">
         <span className="break-all">{row.sku}</span><input type="number" min="0" value={amounts[row.sku] ?? "0"} onChange={e => setAmounts({...amounts, [row.sku]: e.target.value})} />
       </label>)}</div>
     </> : <>
       <label>Nama varian<input value={variantName} onChange={e => setVariantName(e.target.value)} placeholder="Yellow" /></label>
       <label>SKU varian *<input maxLength={200} value={sku} onChange={e => setSku(e.target.value)} /></label>
-      {masterSku && <button type="button" className="break-all text-left underline" onClick={() => setSku([masterSku, variantName.trim()].filter(Boolean).join("-").replace(/\s+/g,"-"))}>Gunakan kode dari SKU induk dan nama varian</button>}
+      {prefixSku && <button type="button" className="break-all text-left underline" onClick={() => setSku([prefixSku, variantName.trim()].filter(Boolean).join("-").replace(/\s+/g,"-"))}>Gunakan kode dari kode dasar dan nama varian</button>}
       <label>Stok fisik awal<input type="number" min="0" value={stock} onChange={e => setStock(e.target.value)} /></label>
     </>}
     <label>Harga katalog {bulk && "untuk semua varian"} (Rp)<input type="number" min="0" value={price} onChange={e => setPrice(e.target.value)} /></label>

@@ -71,7 +71,6 @@ model InventorySetting {
 }
 
 model MasterProduct {
-  masterSku      String?
   id             String           @id @default(cuid())
   name           String
   description    String?
@@ -88,7 +87,6 @@ model MasterProduct {
   productImage   ProductImage[]
   productVariant ProductVariant[]
 
-  @@unique([businessId, masterSku])
   @@index([businessId])
 }
 

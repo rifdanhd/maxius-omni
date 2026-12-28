@@ -155,7 +155,7 @@ function buildWhere(p: ListProductsParams): Prisma.Sql {
   if (search) {
     const pat = likePattern(search);
     conds.push(Prisma.sql`(
-      mp."masterSku" ILIKE ${pat} ESCAPE '\\' OR mp.name ILIKE ${pat} ESCAPE '\\'
+      mp.name ILIKE ${pat} ESCAPE '\\'
       OR EXISTS (
         SELECT 1 FROM "ProductVariant" qv
         LEFT JOIN "ProductMapping" qm ON qm."variantId" = qv."id"
@@ -268,7 +268,6 @@ export async function listProducts(
           select: {
             id: true,
             name: true,
-            masterSku: true,
             description: true,
             category: true,
             imageUrl: true,
