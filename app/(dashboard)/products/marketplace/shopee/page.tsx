@@ -397,7 +397,7 @@ export default function ShopeeMarketplacePage() {
       <div className="mb-5 flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Produk Shopee</h1>
-          <p className="mt-1 text-sm text-muted-foreground max-w-2xl">Cocokkan SKU penjual dan kode Shopee di <a className="font-semibold underline" href="/products/mapping">Hubungkan SKU</a>. Periksa jumlah fisik di <a className="font-semibold underline" href="/inventory">Stok Varian</a>.</p>
+          <p className="mt-1 text-sm text-muted-foreground max-w-2xl">Cocokkan SKU penjual dan kode Shopee di <a className="font-semibold underline" href="/products/mapping">Hubungkan Produk</a>. Periksa jumlah fisik di <a className="font-semibold underline" href="/inventory">Stok Varian</a>.</p>
         </div>
         <div className="flex max-w-full flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">

@@ -268,7 +268,7 @@ export default function ProductCopyPage() {
       {mode !== "input" && <p className="mb-4 rounded-lg border border-border bg-muted/40 p-3 text-sm">Periksa SKU, harga, dan stok fisik sebelum menyimpan. Angka dari halaman sumber belum tentu sama dengan persediaan gudang Anda. Foto yang tidak dipilih tidak ikut disimpan.</p>}
       <div className="mb-4 space-y-1 text-sm text-muted-foreground">
         <p>Disimpan sebagai draf di katalog pusat; belum diterbitkan ke toko.</p>
-        <p>Setelah menyimpan, periksa draf di Produk Master, lengkapi harga dan gambar, lalu hubungkan produk toko melalui Hubungkan SKU.</p>
+        <p>Setelah menyimpan, periksa draf di Produk Master, lengkapi harga dan gambar, lalu hubungkan produk toko melalui Hubungkan Produk.</p>
       </div>
 
       <div className="mb-6 flex items-start gap-3 bg-muted border border-border rounded-lg px-4 py-3 text-xs text-foreground">

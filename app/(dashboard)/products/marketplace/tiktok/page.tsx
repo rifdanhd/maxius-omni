@@ -1614,7 +1614,7 @@ function MapUnmappedModal({
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error ?? "Gagal menyimpan mapping.");
       if (data?.reviewRequired) {
-        setError("Hubungan perlu ditinjau di Hubungkan SKU. Stok belum digabung.");
+        setError("Hubungan perlu ditinjau di Hubungkan Produk. Stok belum digabung.");
         return;
       }
       if (data?.stockWarnings?.length) notify("warning", `Mapping tersimpan. Stok pesanan berikut perlu ditinjau:\n${data.stockWarnings.slice(0, 10).join("\n")}`);

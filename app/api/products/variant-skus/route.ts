@@ -39,9 +39,9 @@ export const POST = withAuth(async req => {
         if (!row) throw new Conflict("Varian berubah. Muat ulang katalog.");
         const relevant = [c.old.toUpperCase(), c.sku.toUpperCase()];
         if ([...keys,...mapped].some(k => k.sellerSku && relevant.includes(k.sellerSku.toUpperCase()) && k.variantId !== c.id))
-          throw new Conflict("Kode terkait dengan listing lain atau belum dipetakan. Periksa Hubungkan SKU.");
+          throw new Conflict("Kode terkait dengan listing lain atau belum dipetakan. Periksa Hubungkan Produk.");
         if (mapped.some(m => m.sellerSku === c.old) && !keys.some(k => k.sellerSku === c.old && k.variantId === c.id))
-          throw new Conflict("Kode lama masih menjadi acuan toko tanpa kunci pemetaan. Periksa Hubungkan SKU.");
+          throw new Conflict("Kode lama masih menjadi acuan toko tanpa kunci pemetaan. Periksa Hubungkan Produk.");
         const result = await tx.productVariant.updateMany({ where: { ...scope, id: c.id, version: row.version, sku: c.old }, data: { sku: c.sku, version: { increment: 1 } } });
         if (result.count !== 1) throw new Conflict("Data berubah. Muat ulang katalog.");
       }
