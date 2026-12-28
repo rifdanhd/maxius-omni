@@ -154,29 +154,6 @@ export interface TikTokListingRow {
   variants: TikTokVariantRow[];
 }
 
-interface ListedMapping {
-  id: string;
-  channelSku: string;
-  sellerSku: string | null;
-  variantId: string | null;
-  platformProductId: string | null;
-  platformStatus: string | null;
-  platformStatusRaw: string | null;
-  platformStock: number | null;
-  platformTitle: string | null;
-  imageUrl: string | null;
-  lastSyncedAt: Date | null;
-  price: number | null;
-  account: { id: string; label: string; platform: string; accessToken: string | null; shopCipher: string | null };
-  variant: {
-    id: string;
-    sku: string;
-    stock: number;
-    price: number | null;
-    masterProduct: { id: string; name: string; category: string | null; imageUrl: string | null } | null;
-  } | null;
-}
-
 /* ------------------------------ Sync engine ------------------------------ */
 
 /** Terapkan hasil produk TikTok ke satu mapping (berdasarkan SKU atau product.id). */
@@ -1337,8 +1314,11 @@ export async function listTikTokProducts(
           }
         : {}),
     },
-    include: {
-      account: { select: { id: true, label: true, platform: true, accessToken: true, shopCipher: true } },
+    select: {
+      id: true, channelSku: true, sellerSku: true, variantId: true, platformProductId: true,
+      platformStatus: true, platformStock: true, platformTitle: true, imageUrl: true,
+      lastSyncedAt: true, price: true,
+      account: { select: { id: true, label: true } },
       variant: {
         select: {
           id: true,
@@ -1349,11 +1329,11 @@ export async function listTikTokProducts(
         },
       },
     },
-  }) as ListedMapping[];
+  });
 
   // Grup jadi "listing" per (account, product). Belum di-sync → per mapping.
   const listingMap = new Map<string, TikTokListingRow>();
-  const groupKey = (m: ListedMapping) =>
+  const groupKey = (m: (typeof mappings)[number]) =>
     `${m.account.id}|${m.platformProductId ?? m.channelSku}`;
 
   for (const m of mappings) {
@@ -1401,7 +1381,7 @@ export async function listTikTokProducts(
       sku: m.variant?.sku ?? m.channelSku,
       sellerSku: m.sellerSku ?? null,
       // Listing tanpa foto per varian hanya bisa dibedakan lewat atribut ini.
-      attributes: variantAttributesFromRaw(m.account.platform, m.platformStatusRaw, m.channelSku),
+      attributes: null,
       channelSku: m.channelSku,
       status: m.platformStatus,
       tab: tabOf({
@@ -1508,6 +1488,16 @@ export async function listTikTokProducts(
 
   const total = filtered.length;
   const sliced = filtered.slice((page - 1) * pageSize, page * pageSize);
+  // Full marketplace payloads are needed only for attributes on the current page.
+  const shown = sliced.flatMap(row => row.variants);
+  if (shown.length) {
+    const details = await prisma.productMapping.findMany({
+      where: { id: { in: shown.map(v => v.mappingId) }, account: { businessId: params.businessId, platform: "TIKTOK_SHOP" } },
+      select: { id: true, channelSku: true, platformStatusRaw: true },
+    });
+    const attrs = new Map(details.map(m => [m.id, variantAttributesFromRaw("TIKTOK_SHOP", m.platformStatusRaw, m.channelSku)]));
+    for (const variant of shown) variant.attributes = attrs.get(variant.mappingId) ?? null;
+  }
   return { rows: sliced, total, page, pageSize, counts };
 }
 

@@ -103,7 +103,7 @@ export default function MasterStockPage() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setFilters((current) => ({ ...current, q: search.trim() }));
+      setFilters((current) => current.q === search.trim() ? current : { ...current, q: search.trim() });
       setCollapsedSearchProducts(new Set());
       setPage(1);
       setSelected(new Set());
@@ -115,37 +115,54 @@ export default function MasterStockPage() {
     if (!urlReady) return;
     let cancelled = false;
     let fetching = false;
+    let nextRefresh = 0;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function refresh() { void load(); }
     let request: AbortController | null = null;
     async function load(initial = false) {
-      if (fetching) return;
+      if (cancelled || fetching || (!initial && (document.hidden || Date.now() < nextRefresh))) return;
       fetching = true;
       request = new AbortController();
+      const deadline = setTimeout(() => request?.abort(), 45000);
       if (initial) setLoading(true);
       try {
         const query = new URLSearchParams({ page: String(page), limit: String(pageSize), groupBy: "product" });
         for (const [key, value] of Object.entries(filters)) if (value !== "" && value !== false) query.set(key, String(value));
         const response = await authFetch(`/api/inventory/master-stock?${query}`, { signal: request.signal, cache: "no-store" });
+        if (response.status === 502 || response.status === 504) throw new Error("Server belum merespons. Coba muat ulang stok.");
         const result = await response.json();
         if (!response.ok) throw new Error(result.error ?? "Stok belum dapat dimuat.");
         if (!cancelled) {
+          failures = 0;
           setData(result);
           setError(null);
         }
       } catch (cause) {
-        if (!cancelled && !(cause instanceof Error && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Stok belum dapat dimuat.");
+        if (!cancelled) {
+          failures = Math.min(2, failures + 1);
+          setError(request.signal.aborted ? "Server belum merespons dalam 45 detik. Coba muat ulang." :
+            cause instanceof Error ? cause.message : "Stok belum dapat dimuat.");
+        }
       } finally {
+        clearTimeout(deadline);
+        const delay = 30000 * 2 ** failures;
+        nextRefresh = Date.now() + delay;
+        if (!cancelled && !autoRefreshPaused) {
+          clearTimeout(timer);
+          timer = setTimeout(refresh, delay);
+        }
         fetching = false;
         if (!cancelled) setLoading(false);
       }
     }
     void load(true);
-    const timer = autoRefreshPaused ? null : setInterval(() => {
-      void load();
-    }, 5000);
+    if (!autoRefreshPaused) document.addEventListener("visibilitychange", refresh);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", refresh);
       request?.abort();
-      if (timer) clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [filters, page, pageSize, revision, urlReady, autoRefreshPaused]);
 
@@ -376,7 +393,7 @@ export default function MasterStockPage() {
             </Button>
             {hasActiveFilters && <Button size="sm" variant="ghost" onClick={resetFilters}><FilterX className="size-4" />Reset</Button>}
           </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">Pembaruan tampilan hanya memuat ulang data halaman setiap 5 detik. Tombol jeda tidak mengubah pengiriman stok ke toko.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">Saat tab terlihat, stok diperbarui sekitar 30 detik setelah data dimuat. Jika gagal, jeda bertambah hingga 2 menit. Tombol jeda tidak mengubah pengiriman stok ke toko.</p>
           <details className="group">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
               <SlidersHorizontal className="size-3.5" />Filter &amp; tampilan

@@ -237,19 +237,22 @@ export default function TikTokMarketplacePage() {
     if (accountFilter.length > 0) sp.set("accountIds", accountFilter.join(","));
 
     let cancelled = false;
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 45000);
     async function run() {
       setLoading(true);
       try {
         const res = await authFetch(`/api/marketplace/tiktok/products?${sp.toString()}`, {
-          headers: { },
+          signal: controller.signal,
         });
         if (cancelled) return;
         if (!res.ok) {
           const data = await res.json().catch(() => null);
-          setError(data?.error ?? `Gagal memuat data (${res.status}).`);
+          if (!cancelled) setError(data?.error ?? `Gagal memuat data (${res.status}).`);
           return;
         }
         const data: ListResponse = await res.json();
+        if (cancelled) return;
         setRows(data.rows ?? []);
         setTotal(data.total ?? 0);
         setCounts(data.counts);
@@ -259,15 +262,18 @@ export default function TikTokMarketplacePage() {
       } catch (e) {
         if (!cancelled) {
           console.error(e);
-          setError("Terjadi kesalahan saat memuat data.");
+          setError(controller.signal.aborted ? "Server belum merespons dalam 45 detik. Coba lagi." : "Terjadi kesalahan saat memuat data.");
         }
       } finally {
+        clearTimeout(deadline);
         if (!cancelled) setLoading(false);
       }
     }
     run();
     return () => {
       cancelled = true;
+      clearTimeout(deadline);
+      controller.abort();
     };
   }, [page, q, sort, tab, accountFilter, refreshKey]);
 
