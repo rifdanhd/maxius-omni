@@ -5,10 +5,10 @@ test("pisahkan SKU bersama di desktop dan ponsel",async ({page})=>{
   await page.setViewportSize({width:1440,height:900});
   await login(page);
   const me = await page.evaluate(async()=> (await fetch("/api/auth/me")).json());
-  const b = me.activeBusinessId ?? me.user?.businessId;
+  const b = me.businessId ?? me.activeBusinessId ?? me.user?.businessId;
   expect(b).toMatch(/^[\w-]+$/);
-  sql(`INSERT INTO "PlatformAccount" ("id","businessId","platform","label","externalShopId","updatedAt")
-    VALUES ('split-shop','${b}','SHOPEE','Toko Uji','123-qa',NOW());
+  sql(`INSERT INTO "PlatformAccount" ("id","businessId","platform","label","externalShopId","stockPushEnabled","updatedAt")
+    VALUES ('split-shop','${b}','SHOPEE','Toko Uji','123-qa',false,NOW());
     INSERT INTO "MasterProduct" ("id","name","businessId") VALUES ('split-p','Uji Split Kaos Turkis','${b}');
     INSERT INTO "ProductVariant" ("id","masterProductId","sku","stock","updatedAt") VALUES ('split-v','split-p','QA-KS',27,NOW());
     INSERT INTO "ProductMapping" ("id","accountId","variantId","channelSku","sellerSku","variantAttributes","updatedAt")

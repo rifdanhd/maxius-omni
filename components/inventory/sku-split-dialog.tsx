@@ -13,14 +13,15 @@ type Props = {
   source: { sku: string; stock: number; warehouseStock: number; safetyStock: number; mappings: Listing[] };
   preview: { productId: string; productName: string; baseSku: string; stores: unknown[]; productImageUrl: string | null };
   snapshot: string;
-  onSaved: (result: {updated: number}) => void;
+  onClose: () => void;
+  onSaved: (result: {updated: number; split?: boolean}) => void;
 };
 const field = "min-w-0 w-full rounded-lg border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary";
 const fmt = (n: number) => n.toLocaleString("id-ID");
 const count = (v?: string) => v && /^\d+$/.test(v) ? Number(v) : -1;
 const steps = ["Listing", "Stok fisik", "Konfirmasi"];
 
-export function SkuSplitDialog({source, preview, snapshot, onSaved}: Props) {
+export function SkuSplitDialog({source, preview, snapshot, onSaved, onClose}: Props) {
   const [step,setStep] = useState(0);
   const [base,setBase] = useState(preview.baseSku || source.sku);
   const [choices,setChoices] = useState(()=>source.mappings.map(suggestListing));
@@ -39,6 +40,10 @@ export function SkuSplitDialog({source, preview, snapshot, onSaved}: Props) {
     indices.push(index);
     grouped.set(key,indices);
   });
+  const overrides = normalized.filter((c,i)=>{
+    const guess=suggestListing(source.mappings[i]);
+    return c.color && (guess.color!==c.color || guess.segment!==c.segment);
+  }).length;
   const missing = grouped.get("")?.length ?? 0;
   const groups = Array.from(grouped).sort(([a],[b])=>a.localeCompare(b,"id"));
   const amounts = groups.map(([sku])=>({sku,stock:count(balances[sku]?.stock),
@@ -46,8 +51,7 @@ export function SkuSplitDialog({source, preview, snapshot, onSaved}: Props) {
   const assigned = amounts.reduce((n,a)=>n+Math.max(a.stock,0),0);
   const reserved = amounts.reduce((n,a)=>n+Math.max(a.safety,0),0);
   const left = source.stock-assigned;
-  const issue = source.stock !== source.warehouseStock ? "Saldo gudang berbeda. Cocokkan saldo di Inventori."
-    : !SKU_PART.test(clean) ? "Periksa kode dasar SKU."
+  const issue = !base.trim() || !SKU_PART.test(clean) ? "Periksa kode dasar SKU." : source.stock !== source.warehouseStock ? "Saldo gudang berbeda. Cocokkan saldo di Inventori."
     : missing ? missing+" listing perlu warna atau ukuran. Buka bagian Perlu diperiksa."
     : groups.length<2 ? "Tentukan minimal dua varian yang berbeda."
     : groups.length>200 || choices.length>3000 ? "Maksimal 200 kelompok dan 3.000 listing."
@@ -76,7 +80,7 @@ export function SkuSplitDialog({source, preview, snapshot, onSaved}: Props) {
         body:JSON.stringify({action:"split", confirmed, productId:preview.productId, snapshot, base:clean, choices:normalized, amounts})});
       const data = await res.json();
       if (!res.ok || data.updated!==groups.length) throw Error(data.error || "Periksa kembali saldo di katalog.");
-      onSaved({updated:data.updated});
+      onSaved({updated:data.updated,split:true});
     } catch(e) { setError(e instanceof Error ? e.message : "Muat ulang katalog untuk memastikan hasil penyimpanan."); }
     finally { setBusy(false); }
   }
@@ -88,13 +92,14 @@ export function SkuSplitDialog({source, preview, snapshot, onSaved}: Props) {
       <div className="flex items-center gap-3">
         <VariantThumbnail src={preview.productImageUrl} fallbackSrc={source.mappings[0]?.imageUrl} size={42}/>
         <div className="min-w-0"><p className="truncate text-sm font-semibold" title={preview.productName}>{preview.productName}</p>
-        <p className="text-xs text-muted-foreground">{source.mappings.length} listing · {preview.stores.length} toko · {fmt(source.stock)} unit</p></div>
+        <p className="text-xs text-muted-foreground">{source.mappings.length} listing · {preview.stores.length} toko · {fmt(source.stock)} unit · {groups.length-Number(!!missing)} varian</p></div>
       </div>
       <ol className="grid grid-cols-3 gap-1">{steps.map((label,i)=><li key={label} aria-current={step===i?"step":undefined}
         className={"flex items-center gap-1 border-b-2 pb-2 text-xs font-medium "+(i<=step?"border-primary text-primary":"border-muted text-muted-foreground")}>
         {step>i?<Check size={14}/>:i+1} {label}</li>)}</ol>
     </header>
     <div ref={panel} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
+      {overrides>0&&<p className="rounded-lg border border-amber-400/60 bg-amber-500/10 p-3 text-xs">{overrides} listing ditentukan manual. Periksa kembali warna, ukuran, dan isi paket sebelum menyimpan.</p>}
       {step===0 ? <>
         <div className="grid gap-2 sm:grid-cols-[1fr_2fr]">
           <label className="text-xs font-medium">Kode dasar<input className={field+" mt-1"} value={base} maxLength={160}
@@ -159,7 +164,7 @@ export function SkuSplitDialog({source, preview, snapshot, onSaved}: Props) {
     <footer className="space-y-2 border-t p-4 sm:px-6">
       {(issue||error)&&<p role="alert" className="text-xs text-destructive">{error||issue}</p>}
       <div className="flex items-center justify-between gap-2">
-        {step===0?<span className="text-xs">{groups.length-Number(!!missing)} varian</span>:<Button variant="outline" disabled={busy} onClick={()=>go(step-1)}>Kembali</Button>}
+        {step===0?<Button variant="outline" onClick={onClose}>Batal</Button>:<Button variant="outline" disabled={busy} onClick={()=>go(step-1)}>Kembali</Button>}
         <Button disabled={!!issue||busy||(step===2&&!confirmed)} onClick={()=>step===2?void save():go(step+1)}>
           {busy?"Menyimpan…":step===0?"Bagi stok":step===1?"Tinjau":"Simpan pembagian"} <ArrowRight size={15}/></Button>
       </div>

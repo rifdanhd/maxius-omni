@@ -17,7 +17,7 @@ try {
   await p.variantWarehouseStock.upsert({ where: { variantId_warehouseId: { variantId, warehouseId: "wh" } },
     create: { variantId, warehouseId: "wh", stock: 5716, safetyStock: 4 }, update: { stock: 5716, safetyStock: 4 } });
   await p.masterSkuKey.create({ data: { businessId, sellerSku, variantId } });
-  for (let i=0;i<4;i++) await p.platformAccount.create({ data: { businessId, id: "a"+i, platform: "SHOPEE", label: "Toko "+i, externalShopId: "990"+i } });
+  for (let i=0;i<4;i++) await p.platformAccount.create({ data: { businessId, id: "a"+i, platform: "SHOPEE", stockPushEnabled: false, label: "Toko "+i, externalShopId: "990"+i } });
   const labels = ["Turkis, Anak", "Turkis, Dewasa", "Biru Muda, Anak", "Biru Muda, Dewasa"];
   await p.productMapping.createMany({ data: Array.from({length:108},(_,i)=>({
     id: "m"+i, accountId: "a"+(i%4), channelSku: "channel"+i, variantId, sellerSku,
@@ -60,5 +60,21 @@ try {
   assert.deepEqual(events.map(e=>e.variantId).sort(),rows.map(r=>r.id).sort());
   assert.equal(await p.productMapping.count({where:{variantId}}),0);
   assert.equal((await p.stockLedger.aggregate({where:{reason:"SKU_SPLIT"},_sum:{changeQty:true}}))._sum.changeQty,0);
+  const { drainStockOutbox } = await import("../lib/services/stock-outbox.service");
+  await drainStockOutbox(100,businessId);
+  assert.equal(await p.syncJob.count({where:{variantId:{in:rows.map(r=>r.id)},newSellable:1428}}),108);
+  const { deductStockForOrder } = await import("../lib/services/central-stock.service");
+  const selected = await p.productMapping.findUniqueOrThrow({where:{accountId_channelSku:{accountId:"a0",channelSku:"channel4"}}});
+  await p.order.create({data:{id:"sale",orderNo:"demo",status:"AWAITING_SHIPMENT",accountId:"a0",updatedAt:new Date(),
+    items:{create:{id:"line",channelSku:selected.channelSku,variantId:selected.variantId,qty:2}}}});
+  assert.equal((await deductStockForOrder("sale")).ok,true);
+  assert.equal((await deductStockForOrder("sale")).already,true);
+  for (const r of rows) {
+    const current = await p.productVariant.findUniqueOrThrow({where:{id:r.id},include:{warehouseStock:true}});
+    const after = r.sku==="MAX-KS-turkis"?1427:1429;
+    assert.equal(current.stock,after);
+    assert.equal(current.warehouseStock[0].stock,after);
+  }
+  console.log("PASS penjualan 2 Turkis Dewasa, varian lain tetap, order ulang idempoten");
   console.log("PASS 108 listing, 4 toko, total 5716, rollback, konkurensi & SKU bersama");
 } finally { await p.$disconnect(); db.cleanup(); }

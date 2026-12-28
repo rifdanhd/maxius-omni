@@ -1234,9 +1234,9 @@ export default function MasterProductsPage() {
         open={Boolean(skuProduct)}
         product={skuProduct}
         onOpenChange={(open) => { if (!open) setSkuProduct(null); }}
-        onSaved={({ updated }) => {
+        onSaved={({ updated, split }) => {
           setSkuProduct(null);
-          notify("success", `${updated} SKU pusat diperbarui tanpa mengubah stok atau SKU toko.`);
+          notify("success", split ? `${updated} varian dibuat. Total stok tetap, sinkronisasi masuk antrean.` : `${updated} SKU pusat diperbarui tanpa mengubah stok atau SKU toko.`);
           void refreshProducts();
         }}
       />
@@ -1659,3 +1659,4 @@ function BundleModal({
     </div>
   );
 }
+
