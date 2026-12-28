@@ -12,6 +12,11 @@ export async function findMasterSku(tx: Prisma.TransactionClient, businessId: st
   const key = await tx.masterSkuKey.findUnique({ where: { businessId_sellerSku: { businessId, sellerSku } },
     include: { variant: { select: { id: true, isArchived: true, masterProduct: { select: { businessId: true } } } } } });
   
+  if (key?.variantId === null) {
+    const shared = await tx.productVariant.findMany({ where: { isArchived: false, masterProduct: { businessId },
+      productMapping: { some: { sellerSku, account: { businessId } } } }, select: { id: true }, take: 100 });
+    if (shared.length > 1) return { variantId: null, ambiguous: true, candidates: shared.map(row => row.id) };
+  }
   // If key exists and variant is valid, return it regardless of archived status
   if (key?.variant && key.variant.masterProduct.businessId === businessId) {
     // Check if variant is archived and if we should resurrect it
@@ -79,3 +84,4 @@ export async function registerSellerSku(tx: Prisma.TransactionClient, input: {
       : candidates.length ? "Listing belum terhubung ke stok acuan SKU seller ini. Tinjau mapping sebelum menghubungkannya." : "SKU seller belum memiliki SKU master." });
   else await tx.skuMappingReview.updateMany({ where: { businessId: input.businessId, mappingId: input.mappingId, status: "PENDING" }, data: { status: "RESOLVED" } });
 }
+

@@ -167,3 +167,56 @@ export function inspectAttributeColors(values: Array<string | null | undefined>)
     segmentConflict: knownSegments.size > 1,
   };
 }
+
+export type SplitListing = { id: string; variantAttributes: string | null };
+export type SplitChoice = { id: string; color: string; segment: VariantSegment };
+export type SplitAmount = { sku: string; stock: number; safety: number };
+
+export function suggestListing(row: SplitListing): SplitChoice {
+  const label = row.variantAttributes ?? "";
+  const { colors, segment } = inspectAttributeColors([label]);
+  // Only preselect exact color + age labels. Preserve extra sizes, packs
+  // and shades for manual review instead of folding them into a basic color.
+  const parts = label.split(/[,/|;]+/).map(normalizeSkuPart).filter(Boolean);
+  const exact = parts.length === 2 && parts.some(p => SEGMENT_WORDS.includes(p)) &&
+    parts.some(p => SORTED_COLOR_ALIASES.some(a => a.normalized === p));
+  return { id: row.id, color: exact && colors.length === 1 ? colors[0] : "", segment };
+}
+
+export function listingSku(base: string, item: SplitChoice) {
+  if (item.segment === "unknown" || !SKU_PART.test(item.color) ||
+      /(^|[._-])(anak|dewasa|kids?|child|adult|junior|balita)($|[._-])/i.test(item.color)) return "";
+  return composeCentralSku(base, item.color, item.segment === "anak" ? "anak" : "");
+}
+
+export function validateSplit(source: { stock: number; safetyStock: number; mappings: SplitListing[] },
+  base: string, choices: SplitChoice[], amounts: SplitAmount[]) {
+  if (!SKU_PART.test(base)) throw Error("Periksa kode dasar SKU.");
+  const remaining = new Map(source.mappings.map(row => [row.id, row]));
+  const groups = new Map<string, string[]>();
+  for (const c of choices) {
+    const row = remaining.get(c.id);
+    if (!row) throw Error("Listing ganda atau tidak dikenal.");
+    remaining.delete(c.id);
+    const expected = suggestListing(row);
+    if (expected.segment !== "unknown" && expected.segment !== c.segment)
+      throw Error("Ukuran berbeda dari atribut toko.");
+    const sku = listingSku(base, c);
+    if (!sku) throw Error("Lengkapi warna dan ukuran setiap listing.");
+    const ids = groups.get(sku) ?? [];
+    ids.push(c.id);
+    groups.set(sku, ids);
+  }
+  if (remaining.size || groups.size < 2) throw Error("Periksa seluruh listing dan buat minimal dua varian.");
+  const pending = new Set(groups.keys());
+  let stock = 0, safety = 0;
+  for (const a of amounts) {
+    if (!pending.delete(a.sku) || !Number.isSafeInteger(a.stock) || !Number.isSafeInteger(a.safety) ||
+        a.stock < 0 || a.safety < 0 || a.safety > a.stock) throw Error("Periksa jumlah stok dan cadangan tiap varian.");
+    stock += a.stock;
+    safety += a.safety;
+  }
+  if (pending.size || stock !== source.stock || safety !== source.safetyStock)
+    throw Error("Jumlah stok dan cadangan harus sama dengan saldo awal.");
+  return groups;
+}
