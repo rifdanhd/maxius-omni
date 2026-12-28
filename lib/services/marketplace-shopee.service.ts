@@ -245,20 +245,22 @@ export async function listShopeeProducts(opts: {
       ...(accountIds?.length ? { id: { in: accountIds } } : {}),
     },
   };
-  const mappings = await prisma.productMapping.findMany({
+  const [mappings, jobs] = await Promise.all([prisma.productMapping.findMany({
     where: where as never,
-    include: {
+    select: {
+      accountId: true, channelSku: true, sellerSku: true, variantId: true,
+      platformProductId: true, platformTitle: true, platformStock: true,
+      platformStatus: true, platformStatusRaw: true, lastSyncedAt: true,
       account: { select: { id: true, label: true } },
       variant: { select: { id: true, stock: true, masterProduct: { select: { imageUrl: true } } } },
     },
     orderBy: { updatedAt: "desc" },
-  });
-  const jobs = await prisma.syncJob.findMany({
+  }), prisma.syncJob.findMany({
     where: { account: { platform: "SHOPEE", businessId, ...(accountIds?.length ? { id: { in: accountIds } } : {}) } },
     distinct: ["accountId", "channelSku", "variantId"],
     orderBy: { updatedAt: "desc" },
     select: { accountId: true, channelSku: true, variantId: true, status: true, lastError: true },
-  });
+  })]);
   const failed = new Set(jobs.filter((job) => job.status === "FAILED" || (job.status === "PENDING" && job.lastError))
     .map((job) => JSON.stringify([job.accountId, job.channelSku, job.variantId])));
 
@@ -342,6 +344,7 @@ export async function listShopeeProducts(opts: {
   if (search) {
     const query = search.toLocaleLowerCase("id-ID");
     all = all.filter((group) => group.platformTitle?.toLocaleLowerCase("id-ID").includes(query)
+      || group.variants.some(v => v.sellerSku?.toLocaleLowerCase("id-ID").includes(query))
       || group.channelSkus.some((sku) => sku.toLocaleLowerCase("id-ID").includes(query)));
   }
   if (mapping && mapping !== "all") all = all.filter((group) => mappingState(group) === mapping);

@@ -9,7 +9,7 @@ export type MatchBucket = "exact" | "suggested" | "review" | "new";
 export type MatchRow = {
   accountId: string; accountLabel: string; platformProductId: string; channelSku: string; sellerSku: string | null;
   title: string | null; variantName: string | null; imageUrl: string | null; stock: number; bucket: MatchBucket;
-  score: number; candidate: { id: string; sku: string; name: string; imageUrl: string | null; stock: number } | null;
+  score: number; candidate: { variant: string | null; id: string; sku: string; name: string; imageUrl: string | null; stock: number } | null;
 };
 
 function tokens(value: string | null | undefined): string[] {
@@ -23,10 +23,20 @@ type Source = Pick<MatchRow,"accountId"|"accountLabel"|"platformProductId"|"chan
 
 function matchCatalog(candidates: Candidate[], sources: Source[]) {
   const bySku = new Map<string, Candidate | null>();
+  // Gunakan judul dan atribut lengkap untuk saran ketika SKU toko berbeda.
+  // Pertahankan jumlah, urutan, dan tanda baca pada atribut paket.
+  const byDescription = new Map<string, Candidate | null>();
+  function description(title?: string | null, variant?: string | null) {
+    const clean = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!title?.trim() || !variant?.trim()) return "";
+    return JSON.stringify([clean(title), clean(variant).replace(/[a-z]+/g, w => Object.prototype.hasOwnProperty.call(COLOR_ALIASES,w) ? COLOR_ALIASES[w] : w)]);
+  }
   const words = new Map<string, number[]>();
   const index = candidates.map((c, i) => {
     const key = c.sku.trim().toLowerCase();
     bySku.set(key, bySku.has(key) ? null : c);
+    const desc = description(c.name, c.variant);
+    if (desc) byDescription.set(desc, byDescription.has(desc) ? null : c);
     const terms = new Set(canonicalTokens([c.name,c.variant,c.sku].join(" ")));
     for (const term of terms) {
       const ids = words.get(term) ?? [];
@@ -53,6 +63,9 @@ function matchCatalog(candidates: Candidate[], sources: Source[]) {
       return result(same ? "exact" : "review", same ? 1 : 0, exact);
     }
     if (exact === null) return result("review", 0, null);
+    const similar = byDescription.get(description(row.title, row.variantName));
+    if (similar === null) return result("review", 0, null);
+    if (similar) return result("suggested", 0.99, similar);
     const terms = new Set(canonicalTokens([row.title,row.variantName,row.sellerSku].join(" ")));
     const matches = new Map<number, number>();
     for (const term of terms) for (const id of words.get(term) ?? []) {
@@ -66,7 +79,8 @@ function matchCatalog(candidates: Candidate[], sources: Source[]) {
     }
     if (best < 0.4) return result(repeated ? "review" : "new", best, null);
     if (best === next) return result("review", best, null);
-    return result(!repeated && best >= 0.72 && best - next >= 0.1 ? "suggested" : "review", best, choice);
+    const sameVariant = !!row.variantName?.trim() && row.variantName.trim().toLowerCase() === choice?.variant?.trim().toLowerCase();
+    return result(sameVariant && !repeated && best >= 0.72 && best - next >= 0.1 ? "suggested" : "review", best, choice);
   });
 }
 
@@ -97,6 +111,10 @@ export async function previewAutoMatch(businessId: string, accountId?: string): 
         if (sku.skuId) sources.push({ accountId, accountLabel:store.label, platformProductId:product.platformProductId, channelSku:sku.skuId, sellerSku:sku.sellerSku, title:product.title, variantName:sku.skuName ?? null, imageUrl:sku.imageUrl ?? product.imageUrl, stock:sku.stock });
   }
   const rows = matchCatalog(candidates, sources);
+  // Beberapa warna yang mengarah ke satu varian harus ditinjau sendiri.
+  const uses = new Map<string, number>();
+  for (const {candidate} of rows) if (candidate) uses.set(candidate.id, (uses.get(candidate.id) ?? 0) + 1);
+  for (const row of rows) if (row.candidate && uses.get(row.candidate.id)! > 1 && row.bucket === "suggested") row.bucket = "review";
   const counts = { exact: 0, suggested: 0, review: 0, new: 0 } as Record<MatchBucket, number>;
   for (const row of rows) counts[row.bucket] += 1;
   return { rows, counts };

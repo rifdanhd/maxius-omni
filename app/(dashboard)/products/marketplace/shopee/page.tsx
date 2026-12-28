@@ -104,6 +104,7 @@ export default function ShopeeMarketplacePage() {
   const [sort, setSort] = useState("name_asc");
   const [tab, setTab] = useState("all");
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [slow, setSlow] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [filterOpen, setFilterOpen] = useState(false);
   const [accountFilter, setAccountFilter] = useState<string[]>([]);
@@ -139,13 +140,18 @@ export default function ShopeeMarketplacePage() {
     sp.set("mapping", mappingFilter);
     if (accountFilter.length > 0) sp.set("accountIds", accountFilter.join(","));
     let cancelled = false;
+    const controller = new AbortController();
+    const hint = setTimeout(() => setSlow(true), 8000);
+    const deadline = setTimeout(() => controller.abort(), 90000);
+    function cleanup() { clearTimeout(hint); clearTimeout(deadline); }
     async function run() {
       setLoading(true);
       try {
         const res = await authFetch(`/api/marketplace/shopee/products?${sp.toString()}`, {
-          headers: { },
+          signal: controller.signal,
         });
         if (cancelled) return;
+        controller.signal.throwIfAborted();
         if (!res.ok) {
           const data = await res.json().catch(() => null);
           if (!cancelled) setError(data?.error ?? `Gagal memuat data (${res.status}).`);
@@ -162,13 +168,14 @@ export default function ShopeeMarketplacePage() {
         setSelected(new Set());
         setError(null);
       } catch (e) {
-        if (!cancelled) { console.error(e); setError("Terjadi kesalahan saat memuat data."); }
+        if (!cancelled) { console.error(e); setError(controller.signal.aborted ? "Daftar Shopee belum diterima dalam 90 detik. Coba lagi." : "Terjadi kesalahan saat memuat data."); }
       } finally {
-        if (!cancelled) setLoading(false);
+        cleanup();
+        if (!cancelled) { setSlow(false); setLoading(false); }
       }
     }
     run();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; cleanup(); controller.abort(); };
   }, [page, q, sort, tab, accountFilter, mappingFilter, refreshKey]);
 
   useEffect(() => {
@@ -516,6 +523,7 @@ export default function ShopeeMarketplacePage() {
           {selectedRows.some((row) => !row.platformProductId) && <p className="text-xs text-muted-foreground">Perbarui data toko untuk melengkapi ID produk sebelum sinkron terpilih.</p>}
         </div>}
         {loading ? <div aria-busy="true" aria-label="Memuat produk Shopee" className="space-y-3 p-4">
+          {slow && <p role="status" className="text-sm">Daftar produk masih dimuat. Tidak perlu menjalankan impor atau sinkronisasi ulang.</p>}
           {Array.from({ length: 5 }, (_, index) => <div key={index} className="flex items-center gap-4 rounded-lg border border-border p-3"><Skeleton className="size-10 shrink-0" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div><Skeleton className="h-6 w-16" /></div>)}
         </div> : error ? <PageState variant="error" title="Produk belum dapat dimuat" description={friendlyError(error)} details={error} action={<Button variant="outline" onClick={() => setRefreshKey((key) => key + 1)}>Coba lagi</Button>} /> : rows.length === 0 ? <div className="space-y-3 p-6 text-center text-sm">
           <PackageOpen size={28} className="mx-auto text-muted-foreground" aria-hidden="true" />
