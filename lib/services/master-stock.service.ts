@@ -83,26 +83,35 @@ export async function getMasterStock(businessId: string, params: URLSearchParams
     : tab === "low" ? Prisma.sql`available > 0 AND available <= minimum`
       : tab === "failed" ? Prisma.sql`failed` : tab === "unmapped" ? Prisma.sql`unmapped`
         : tab === "oversells" ? Prisma.sql`pending > available` : Prisma.sql`true`;
-  const [ids, aggregates, archivedRows] = await Promise.all([
-    prisma.$queryRaw<Array<{ id: string; pending: bigint }>>(groupByProduct ? Prisma.sql`${base}, products AS (
-        SELECT "productId" AS id, MIN(name) AS name, MIN(sku) AS sku, SUM(stock) AS stock
-        FROM visible WHERE ${tabFilter} GROUP BY "productId"
-      ), product_page AS (
-        SELECT id, row_number() OVER (ORDER BY ${order}) AS position FROM products
-        ORDER BY ${order} OFFSET ${(page - 1) * pageSize} LIMIT ${pageSize}
-      ) SELECT v.id, v.pending FROM visible v JOIN product_page p ON p.id = v."productId"
-        WHERE ${tabFilter} ORDER BY p.position, v.sku, v.id`
-      : Prisma.sql`${base} SELECT id, pending FROM visible WHERE ${tabFilter}
-      ORDER BY ${order} OFFSET ${(page - 1) * pageSize} LIMIT ${pageSize}`),
-    prisma.$queryRaw<Array<{ all: bigint; empty: bigint; low: bigint; failed: bigint; unmapped: bigint; oversells: bigint; total: bigint; productTotal: bigint }>>(Prisma.sql`${base}
+  // One snapshot for counts and the requested page. Keep the summary even when the page is empty.
+  const pageQuery = groupByProduct ? Prisma.sql`
+    WITH products AS (
+      SELECT "productId" AS id, MIN(name) AS name, MIN(sku) AS sku, SUM(stock) AS stock
+      FROM visible WHERE ${tabFilter} GROUP BY "productId"
+    ), product_page AS (
+      SELECT id, row_number() OVER (ORDER BY ${order}) AS position FROM products
+      ORDER BY ${order} OFFSET ${(page - 1) * pageSize} LIMIT ${pageSize}
+    )
+    SELECT v.id, v.pending, p.position, v.sku FROM visible v JOIN product_page p ON p.id = v."productId"
+    WHERE ${tabFilter}`
+    : Prisma.sql`SELECT id, pending, row_number() OVER (ORDER BY ${order}) AS position, sku
+      FROM visible WHERE ${tabFilter} ORDER BY ${order} OFFSET ${(page - 1) * pageSize} LIMIT ${pageSize}`;
+  const result = await prisma.$queryRaw<Array<{
+    id: string | null; pending: bigint | null; archivedAll: bigint; archivedEmpty: bigint;
+    all: bigint; empty: bigint; low: bigint; failed: bigint; unmapped: bigint;
+    oversells: bigint; total: bigint; productTotal: bigint;
+  }>>(Prisma.sql`${base}, requested AS (${pageQuery}), summary AS (
       SELECT count(*) AS "all", count(*) FILTER (WHERE available = 0) AS empty,
         count(*) FILTER (WHERE available > 0 AND available <= minimum) AS low,
         count(*) FILTER (WHERE failed) AS failed, count(*) FILTER (WHERE unmapped) AS unmapped,
         count(*) FILTER (WHERE pending > available) AS oversells, count(*) FILTER (WHERE ${tabFilter}) AS total,
-        count(DISTINCT "productId") FILTER (WHERE ${tabFilter}) AS "productTotal" FROM visible`),
-    prisma.$queryRaw<Array<{ all: bigint; empty: bigint }>>(Prisma.sql`${base}
-      SELECT count(*) AS "all", count(*) FILTER (WHERE available = 0) AS empty FROM base WHERE archived`),
-  ]);
+        count(DISTINCT "productId") FILTER (WHERE ${tabFilter}) AS "productTotal" FROM visible
+    ), archive_summary AS (
+      SELECT count(*) AS "archivedAll", count(*) FILTER (WHERE available = 0) AS "archivedEmpty" FROM base WHERE archived
+    )
+    SELECT summary.*, archive_summary.*, r.id, r.pending FROM summary CROSS JOIN archive_summary
+    LEFT JOIN requested r ON true ORDER BY r.position, r.sku, r.id`);
+  const ids = result.flatMap(row => row.id === null ? [] : [{ id: row.id, pending: row.pending ?? BigInt(0) }]);
   const now = new Date();
   const variants = ids.length ? await prisma.productVariant.findMany({
     where: { id: { in: ids.map((row) => row.id) }, masterProduct: { businessId } },
@@ -127,6 +136,7 @@ export async function getMasterStock(businessId: string, params: URLSearchParams
     WHERE a."businessId" = ${businessId} AND j."variantId" IN (${Prisma.join(ids.map((row) => row.id))})
     ORDER BY j."variantId", j."accountId", j."channelSku", j."updatedAt" DESC, j.id DESC
   `) : [];
+  const jobIndex = new Map(jobs.map(job => [JSON.stringify([job.variantId, job.accountId, job.channelSku]), job]));
   const byId = new Map(variants.map((variant) => [variant.id, variant]));
   const reviews = new Map((await getStockReviews(businessId, ids.map((row) => row.id))).map((review) => [review.variantId, review]));
   const rows: MasterStockRow[] = ids.flatMap((raw) => {
@@ -134,7 +144,7 @@ export async function getMasterStock(businessId: string, params: URLSearchParams
     if (!variant) return [];
     const available = Math.max(0, variant.stock - variant.safetyStock);
     const listings = variant.productMapping.map((mapping) => {
-      const job = jobs.find((item) => item.variantId === variant.id && item.accountId === mapping.accountId && item.channelSku === mapping.channelSku);
+      const job = jobIndex.get(JSON.stringify([variant.id, mapping.accountId, mapping.channelSku]));
       const allocation = resolveAllocation(mapping, mapping.account);
       const quantity = allocationQuantity(available, allocation, variant.productMapping.length);
       const blockedReason = stockPushDisabledReason(mapping.account, settings);
@@ -172,10 +182,10 @@ export async function getMasterStock(businessId: string, params: URLSearchParams
     prisma.platformAccount.findMany({ where: { businessId }, select: { id: true, label: true, platform: true }, orderBy: { label: "asc" } }),
     prisma.inventoryWarehouse.findMany({ where: { businessId }, select: { id: true, name: true, isDefault: true }, orderBy: [{ isDefault: "desc" }, { name: "asc" }] }),
   ]);
-  const counts = aggregates[0];
+  const counts = result[0];
   return { rows, page, pageSize, total: Number(counts?.total ?? 0),
     productTotal: Number(counts?.productTotal ?? 0),
     counts: Object.fromEntries(["all", "empty", "low", "failed", "unmapped", "oversells"].map((key) => [key, Number(counts?.[key as MasterStockTab] ?? 0)])) as MasterStockResult["counts"],
-    archivedCounts: { all: Number(archivedRows[0]?.all ?? 0), empty: Number(archivedRows[0]?.empty ?? 0) },
+    archivedCounts: { all: Number(counts?.archivedAll ?? 0), empty: Number(counts?.archivedEmpty ?? 0) },
     filters: { categories: categories.flatMap((item) => item.category ? [item.category] : []), stores, warehouses } };
 }
