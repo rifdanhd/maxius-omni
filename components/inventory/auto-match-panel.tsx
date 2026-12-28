@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { authFetch } from "@/lib/utils/api-client";
 import { Eye, Link2, RefreshCw, Sparkles } from "lucide-react";
 
-type Row = { accountId: string; accountLabel: string; platformProductId: string; channelSku: string; sellerSku: string | null; title: string | null; variantName: string | null; imageUrl: string | null; stock: number; bucket: "exact" | "suggested" | "review" | "new"; score: number; candidate: { id: string; sku: string; name: string; imageUrl: string | null; stock: number } | null };
+type Row = { accountId: string; accountLabel: string; platformProductId: string; channelSku: string; sellerSku: string | null; title: string | null; variantName: string | null; imageUrl: string | null; stock: number; bucket: "exact" | "suggested" | "review" | "new"; score: number; candidate: { variant: string | null; id: string; sku: string; name: string; imageUrl: string | null; stock: number } | null };
 type Preview = { rows: Row[]; counts: Record<Row["bucket"], number> };
 type Account = { id: string; label: string; platform: string };
 const labels = { exact: "Cocok lengkap", suggested: "Kandidat serupa", review: "Perlu dicek", new: "Belum ada kandidat" } as const;
@@ -43,6 +43,7 @@ export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
       const response = await authFetch(`/api/inventory/auto-match${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`);
       const data = await readApiResponse<Preview>(response);
       setPreview(data); setSelected({});
+      setBucket((Object.keys(labels) as Row["bucket"][]).find(k => data.counts[k] > 0) ?? "exact");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Preview gagal."); } finally { setLoading(false); }
   }
   async function apply() {
@@ -59,8 +60,10 @@ export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
       if (onSaved) await onSaved().catch(() => setMessage("Muat ulang daftar hubungan untuk melihat hasil terbaru."));
     } catch (error) { setMessage(error instanceof Error ? error.message : "Penyimpanan gagal."); } finally { setSaving(false); }
   }
+  const uses = new Map<string, number>();
+  for (const {candidate} of preview?.rows ?? []) if (candidate) uses.set(candidate.id, (uses.get(candidate.id) ?? 0) + 1);
   const filtered = (preview?.rows ?? []).filter(row => row.bucket === bucket &&
-    [row.title,row.channelSku,row.sellerSku,row.variantName,row.candidate?.sku].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    [row.title,row.channelSku,row.sellerSku,row.variantName,row.candidate?.sku,row.candidate?.variant,row.candidate?.name].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const visible = filtered.slice(page*50, page*50+50);
   const count = visible.filter(row => selected[key(row)]).length;
   const busy = saving || loading;
@@ -83,6 +86,7 @@ export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
         <button key={k} aria-pressed={bucket===k} className="rounded-lg border p-3 text-left text-sm aria-pressed:border-primary aria-pressed:bg-primary/5" onClick={() => { reset(); setBucket(k); }}>
           {labels[k]}<strong className="block text-xl">{preview.counts[k]}</strong>
         </button>)}</div>
+      <p className="text-sm">{preview.rows.length} varian diperiksa · {preview.rows.filter(r => !r.sellerSku?.trim()).length} tanpa SKU penjual. Kode marketplace tetap terpisah dari SKU pusat.</p>
       <p className="text-xs">Cocok lengkap memerlukan satu SKU unik, judul dan nama varian yang sama. Periksa juga isi paket. Pilihan dihapus saat mengganti halaman atau filter.</p>
       <input className="w-full rounded-md border bg-background p-2 text-sm" value={query} placeholder="Cari SKU, kode toko, produk atau varian" aria-label="Cari kandidat" onChange={e => {reset(); setQuery(e.target.value);}} />
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -97,7 +101,10 @@ export function AutoMatchPanel({ onSaved }: { onSaved?: () => Promise<void> }) {
       {visible.map(row => <label className="grid items-center gap-3 rounded-xl border p-3 text-sm sm:grid-cols-[auto_1fr_1fr]" key={key(row)}>
         <input type="checkbox" disabled={!row.candidate} checked={!!selected[key(row)]} onChange={e => setSelected({...selected,[key(row)]:e.target.checked})} />
         <span className="break-words">{row.title} · {row.variantName || "Atribut belum tersedia"}<small className="block break-all">SKU penjual {row.sellerSku || "—"} · Kode {row.channelSku}</small></span>
-        <span className="break-words">{row.candidate ? row.candidate.name : "Periksa di Produk Master"}<strong className="block break-all">{row.candidate?.sku}</strong></span>
+        <span className="break-words">{row.candidate ? row.candidate.name : "Periksa di Produk Master"}{row.candidate && <>
+          <strong className="block break-all">Pusat · {row.candidate.variant || "Varian tidak tercantum"} · {row.candidate.sku}</strong>
+          {(uses.get(row.candidate.id) ?? 0) > 1 && <small className="block text-destructive">Kandidat yang sama muncul pada {uses.get(row.candidate.id)} baris. Periksa warna, ukuran dan isi paket.</small>}
+        </>}</span>
       </label>)}
     </fieldset>}
   </section>;
