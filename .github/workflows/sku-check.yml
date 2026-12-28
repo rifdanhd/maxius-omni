@@ -33,6 +33,8 @@ jobs:
           echo "PII_ENC_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           npm ci
       - run: npx tsx scripts/test-sku-split.integration.mts
+      - run: npx eslint components/inventory/sku-split-dialog.tsx lib/services/sku-split.service.ts e2e/sku-split.spec.ts
+        if: always()
       - run: npx tsc --noEmit
         if: always()
       - run: npm run build

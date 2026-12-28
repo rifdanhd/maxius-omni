@@ -96,7 +96,9 @@ export async function splitSku(businessId: string, userId: string, input: z.infe
       if (moved.count !== ids.length) return conflict(stale);
       destinations.push({ sku, id: target.id, stock, safety, mappings: ids });
       await tx.stockLedger.create({ data: { ...ledger, id: randomUUID(), variantId: target.id, changeQty: stock, stockAfter: stock } });
-      await tx.stockOutbox.create({ data: { id: randomUUID(), eventKey: referenceId + ":" + target.id, businessId, variantId: target.id } });
+      // The ledger trigger already queues the new balance. Never enqueue it twice.
+      if (!await tx.stockOutbox.count({ where: { businessId, variantId: target.id, status: "PENDING" } }))
+        await tx.stockOutbox.create({ data: { id: randomUUID(), eventKey: referenceId + ":" + target.id, businessId, variantId: target.id } });
     }
     await tx.masterSkuKey.upsert({ where: { businessId_sellerSku: { businessId, sellerSku: seller } },
       create: { businessId, sellerSku: seller, variantId: null }, update: { variantId: null } });

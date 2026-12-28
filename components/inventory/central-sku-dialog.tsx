@@ -1,5 +1,6 @@
 "use client";
 
+import { SkuSplitDialog } from "./sku-split-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -88,6 +89,7 @@ type PreviewVariant = {
 };
 
 type PreviewPayload = {
+  snapshot?: string;
   productId: string;
   productName: string;
   productImageUrl: string | null;
@@ -559,6 +561,13 @@ function CentralSkuFlow({
     } finally {
       setBusy(false);
     }
+  }
+
+  const shared = preview.variants.length === 1 ? preview.variants[0] : null;
+  if (shared && preview.snapshot && shared.mappings.length > 1 && shared.mappings[0].sellerSku &&
+      shared.mappings.every(m => m.sellerSku === shared.mappings[0].sellerSku) &&
+      (shared.segmentConflict || shared.colors.length > 1 || shared.attributes.length > 1 && !shared.suggestedColor)) {
+    return <SkuSplitDialog source={shared} preview={preview} snapshot={preview.snapshot} onSaved={onSaved} />;
   }
 
   const unchangedCount = allPlans.length - changes.length;
@@ -1120,3 +1129,4 @@ function CentralSkuFlow({
     </DialogContent>
   );
 }
+

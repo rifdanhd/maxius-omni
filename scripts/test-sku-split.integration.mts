@@ -56,7 +56,9 @@ try {
     }
   }
   assert.equal((await p.$transaction(tx=>findMasterSku(tx,businessId,sellerSku))).ambiguous,true);
-  assert.equal(await p.stockOutbox.count({where:{businessId}}),4);
+  const events = await p.stockOutbox.findMany({where:{businessId,status:"PENDING",variantId:{in:rows.map(r=>r.id)}}});
+  assert.deepEqual(events.map(e=>e.variantId).sort(),rows.map(r=>r.id).sort());
+  assert.equal(await p.productMapping.count({where:{variantId}}),0);
   assert.equal((await p.stockLedger.aggregate({where:{reason:"SKU_SPLIT"},_sum:{changeQty:true}}))._sum.changeQty,0);
   console.log("PASS 108 listing, 4 toko, total 5716, rollback, konkurensi & SKU bersama");
 } finally { await p.$disconnect(); db.cleanup(); }
