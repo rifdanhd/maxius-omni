@@ -4,7 +4,7 @@ import { Archive, ChevronDown, Pencil, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VariantThumbnail } from "@/components/ui/variant-thumbnail";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { MasterStockListings, stockStatusLabel } from "@/components/inventory/master-stock-listings";
+import { ConnectedAccounts, MasterStockListings, stockStatusLabel } from "@/components/inventory/master-stock-listings";
 import { numberFormat as fmt } from "@/components/inventory/master-stock-dialogs";
 import type { ListingStock, MasterStockRow } from "@/lib/inventory/master-stock.types";
 
@@ -55,6 +55,7 @@ export function MasterStockProduct({ variants, open, dense, filtered, busy, sele
                 <span className="inline-flex items-center gap-1"><Store className="size-3" />{storeCount} toko</span>
                 {failed > 0 && <span className="text-destructive">{fmt(failed)} varian gagal sinkron</span>}
               </span>
+              {!open && <ConnectedAccounts listings={variants.flatMap(row => row.listings)} />}
               <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary">
                 {open ? "Tutup varian" : "Lihat varian"}<ChevronDown className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
               </span>
@@ -91,6 +92,7 @@ export function MasterStockProduct({ variants, open, dense, filtered, busy, sele
                             Atribut: <span className="text-foreground">{attributes.slice(0, 4).join(" · ")}{attributes.length > 4 ? ` +${attributes.length - 4}` : ""}</span>
                           </p>
                         )}
+                        <ConnectedAccounts listings={row.listings} />
                         {row.stockReview && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" title={row.stockReview.reasons.join("; ")}>Stok perlu ditinjau</p>}
                         {row.archived && <StatusBadge status="inactive" label="Arsip / nonaktif" className="mt-1" />}
                         {row.promoActive > 0 && <p className="mt-1 text-xs text-primary">{row.promoActive} promosi aktif</p>}
@@ -110,7 +112,7 @@ export function MasterStockProduct({ variants, open, dense, filtered, busy, sele
                     </div>
                     <button type="button" aria-label={`Rincian ${sku}`} aria-expanded={listingOpen} aria-controls={`listings-${row.id}`}
                       onClick={() => toggleListing(row.id)} className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
-                      Rincian toko<ChevronDown className={`size-3.5 transition-transform ${listingOpen ? "rotate-180" : ""}`} />
+                      {listingOpen ? "Tutup rincian" : "Rincian toko"}<ChevronDown className={`size-3.5 transition-transform ${listingOpen ? "rotate-180" : ""}`} />
                     </button>
                   </div>
                 </div>

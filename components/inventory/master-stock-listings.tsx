@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
-  ChevronDown,
   Copy,
   Info,
   Loader2,
@@ -52,7 +51,37 @@ const FILTERS = [
 type ListingFilter = (typeof FILTERS)[number]["id"];
 
 const platformLogo = (platform: string, size: number) =>
-  platform === "SHOPEE" ? <ShopeeLogo size={size} /> : <TikTokLogo size={size - 2} />;
+  platform === "SHOPEE" ? <ShopeeLogo size={size} /> : platform === "TIKTOK_SHOP" ? <TikTokLogo size={size - 2} /> : null;
+
+const platformLabel = (key: string) =>
+  key === "SHOPEE" ? "Shopee" : key === "TIKTOK_SHOP" ? "TikTok Shop" : key === "TOKOPEDIA" ? "Tokopedia" : key;
+
+function groupByAccount(listings: ListingStock[]) {
+  const map = new Map<string, { accountId: string; store: string; platform: string; listings: ListingStock[] }>();
+  for (const listing of listings) {
+    const { accountId, store, platform } = listing;
+    const group = map.get(accountId);
+    if (group) group.listings.push(listing);
+    else map.set(accountId, { accountId, store, platform, listings: [listing] });
+  }
+  return [...map.values()].sort((a, b) => a.store.localeCompare(b.store, "id") || a.platform.localeCompare(b.platform));
+}
+
+export function ConnectedAccounts({ listings }: { listings: ListingStock[] }) {
+  if (!listings.length) return null;
+  return (
+    <span className="mt-2 flex flex-wrap gap-1.5" aria-label="Akun terhubung" role="group">
+      {groupByAccount(listings).map(group => (
+        <span key={group.accountId} className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-border bg-muted/40 px-2 py-1 text-xs">
+          {platformLogo(group.platform, 16)}
+          <span className="text-muted-foreground">{platformLabel(group.platform)}</span>
+          <span className="font-semibold text-foreground [overflow-wrap:anywhere]">{group.store}</span>
+          <span className="text-muted-foreground">{fmt(group.listings.length)} listing</span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 const control =
   "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors";
@@ -72,56 +101,28 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
   const [pushOff, setPushOff] = useState<Record<string, boolean>>({});
   const [pushSaving, setPushSaving] = useState<string | null>(null);
 
-  const stores = useMemo(
-    () => [...new Map(row.listings.map((listing) => [listing.accountId, listing.store])).entries()],
-    [row.listings]
-  );
-
-  const visible = row.listings.filter((listing) => {
-    if (storeFilter !== "all" && listing.accountId !== storeFilter) return false;
+  const stores = useMemo(() => groupByAccount(row.listings), [row.listings]);
+  const activeStore = stores.find(store => store.accountId === storeFilter);
+  const scoped = activeStore?.listings ?? row.listings;
+  const visible = scoped.filter((listing) => {
     if (filter === "mismatch") return isListingMismatch(listing);
     if (filter === "baseline") return listing.disabledCode === "BASELINE";
     if (filter === "pushoff") return Boolean(listing.disabledCode);
     return true;
   });
 
-  const groups = useMemo(() => {
-    const map = new Map<string, { accountId: string; store: string; platform: string; listings: ListingStock[] }>();
-    for (const listing of visible) {
-      const group = map.get(listing.accountId) ?? { accountId: listing.accountId, store: listing.store, platform: listing.platform, listings: [] };
-      group.listings.push(listing);
-      map.set(listing.accountId, group);
-    }
-    return [...map.values()].sort((a, b) => a.store.localeCompare(b.store, "id"));
-  }, [visible]);
-
-  const [collapsed, setCollapsed] = useState<Set<string>>(
-    () => new Set(
-      [...new Set(row.listings.map((listing) => listing.accountId))].length > 1
-        ? [...new Set(row.listings.map((listing) => listing.accountId))]
-        : []
-    )
-  );
+  const groups = groupByAccount(visible);
 
   const baselineCount = row.listings.filter((listing) => listing.disabledCode === "BASELINE").length;
   const totalAllocated = row.listings.reduce((sum, listing) => sum + listing.quantity, 0);
-  const chosen = row.listings.filter((listing) => selected.has(listing.id));
-  const mismatchCount = row.listings.filter(isListingMismatch).length;
+  const chosen = visible.filter((listing) => selected.has(listing.id));
+  const mismatchCount = scoped.filter(isListingMismatch).length;
 
   function toggleSelected(id: string) {
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
-      return next;
-    });
-  }
-
-  function toggleCollapsed(accountId: string) {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (next.has(accountId)) next.delete(accountId);
-      else next.add(accountId);
       return next;
     });
   }
@@ -200,18 +201,35 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
       {row.listings.length > 0 && (
         <>
           <p className="text-xs leading-relaxed text-muted-foreground">Stok toko tercatat adalah data terakhir yang berhasil dibaca dari marketplace. Bandingkan dengan target stok toko dan periksa tanggal datanya. Angka target belum membuktikan stok berhasil dikirim.</p>
+          {stores.length > 1 && (
+            <div role="group" aria-label="Filter toko pada rincian" className="flex flex-wrap gap-2">
+              <button type="button" aria-pressed={!activeStore} onClick={() => { setStoreFilter("all"); setSelected(new Set()); }}
+                className="min-h-10 rounded-lg border border-border px-3 text-xs font-semibold aria-pressed:border-primary aria-pressed:bg-primary/10">
+                Semua toko ({stores.length})
+              </button>
+              {stores.map(store => (
+                <button type="button" key={store.accountId} aria-pressed={activeStore?.accountId === store.accountId}
+                  onClick={() => { setStoreFilter(store.accountId); setSelected(new Set()); }}
+                  className="inline-flex min-h-10 max-w-full flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-1 text-left text-xs aria-pressed:border-primary aria-pressed:bg-primary/10">
+                  {platformLogo(store.platform, 16)}
+                  <span className="text-muted-foreground">{platformLabel(store.platform)}</span>
+                  <span className="font-semibold [overflow-wrap:anywhere]">{store.store}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {FILTERS.map((item) => {
               const count = item.id === "mismatch" ? mismatchCount
-                : item.id === "baseline" ? baselineCount
-                  : item.id === "pushoff" ? row.listings.filter((listing) => listing.disabledCode).length
-                    : row.listings.length;
+                : item.id === "baseline" ? scoped.filter(listing => listing.disabledCode === "BASELINE").length
+                  : item.id === "pushoff" ? scoped.filter((listing) => listing.disabledCode).length
+                    : scoped.length;
               return (
                 <button
                   key={item.id}
                   type="button"
                   aria-pressed={filter === item.id}
-                  onClick={() => setFilter(item.id)}
+                  onClick={() => { setFilter(item.id); setSelected(new Set()); }}
                   className={`${control} ${filter === item.id ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-muted-foreground hover:text-foreground"}`}
                 >
                   {item.label}
@@ -219,17 +237,6 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                 </button>
               );
             })}
-            {stores.length > 1 && (
-              <select
-                aria-label="Filter toko pada rincian"
-                value={storeFilter}
-                onChange={(event) => setStoreFilter(event.target.value)}
-                className="min-h-8 rounded-full border border-border bg-background px-3 text-xs"
-              >
-                <option value="all">Semua toko</option>
-                {stores.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-              </select>
-            )}
           </div>
 
           {chosen.length > 0 && (
@@ -250,25 +257,18 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
           )}
 
           {groups.map((group) => {
-            // Saat filter aktif, grup selalu terbuka agar hasil filter tidak tersembunyi.
-            const isCollapsed = filter === "all" && storeFilter === "all" && collapsed.has(group.accountId);
             const pushing = pushSaving === group.accountId;
             const pushOn = pushOff[group.accountId] ?? group.listings[0]?.pushEnabled ?? true;
             return (
               <section key={group.accountId} className="overflow-hidden rounded-lg border border-border bg-background">
                 {/* Header per toko: identitas jelas, aksi tingkat toko. */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/40 px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => toggleCollapsed(group.accountId)}
-                    aria-expanded={!isCollapsed}
-                    className="flex w-full min-w-0 flex-none items-center gap-2 text-left sm:w-auto sm:flex-1"
-                  >
+                  <h4 className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:flex-1">
                     {platformLogo(group.platform, 18)}
-                    <span className="truncate text-sm font-semibold text-foreground">{group.store}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{fmt(group.listings.length)} listing</span>
-                    <ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${isCollapsed ? "" : "rotate-180"}`} />
-                  </button>
+                    <span className="text-xs text-muted-foreground">{platformLabel(group.platform)}</span>
+                    <span className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{group.store}</span>
+                    <span className="text-xs text-muted-foreground">{fmt(group.listings.length)} listing</span>
+                  </h4>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => syncMany(group.listings)}>
                     <RefreshCw className="size-3" />Kirim stok barang ini
                   </Button>
@@ -286,7 +286,6 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                   </button>
                 </div>
 
-                {!isCollapsed && (
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[680px] text-sm">
                       <thead>
@@ -402,7 +401,6 @@ export function MasterStockListings({ row, busy, allocate, retry, syncMany, mess
                       </tbody>
                     </table>
                   </div>
-                )}
               </section>
             );
           })}
