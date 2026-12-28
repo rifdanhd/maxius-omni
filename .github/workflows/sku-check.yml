@@ -1,0 +1,40 @@
+name: SKU split QA
+on:
+  push:
+    branches: [qa/sku-split-verify]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      POSTGRES_ADMIN_URL: postgresql://postgres:fixture@127.0.0.1:5432/postgres
+      E2E_SERVER_MODE: production
+      AUTO_SYNC_DISABLED: 'true'
+      SYNC_RETRY_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: |
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "PII_ENC_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          npm ci
+      - run: npx tsx scripts/test-sku-split.integration.mts
+      - run: npx tsc --noEmit
+        if: always()
+      - run: npm run build
+      - run: npx playwright install chromium
+      - run: npx playwright test e2e/sku-split.spec.ts --reporter=list
