@@ -39,10 +39,13 @@ try {
   await assert.rejects(splitSku(businessId,"missing-user",data));
   assert.equal(await p.productVariant.count({where:{masterProductId:productId}}),1);
   assert.equal(await p.productMapping.count({where:{variantId}}),108);
+  await p.inventorySetting.create({ data: { id: businessId, businessId, stockBaselineReady: false } });
+  await p.syncJob.create({ data: { variantId, accountId: "a0", channelSku: "channel4", newSellable: 5712 } });
   const results = await Promise.allSettled([save(data),save(data)]);
   if (!results.some(r=>r.status==="fulfilled")) throw (results[0] as PromiseRejectedResult).reason;
   assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
   const rows = await p.productVariant.findMany({where:{masterProductId:productId,isArchived:false},include:{warehouseStock:true,productMapping:true}});
+  assert.equal(await p.syncJob.count({where:{variantId,status:"PENDING"}}),0);
   assert.equal(rows.length,4);
   assert.equal(rows.reduce((n,r)=>n+r.stock,0),5716);
   assert.equal(rows.reduce((n,r)=>n+r.warehouseStock[0].stock,0),5716);

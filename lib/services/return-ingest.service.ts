@@ -407,7 +407,7 @@ export async function upsertShopeeReturn(
       refundAmount: toNumber(source.refund_amount) ?? undefined,
       buyerEvidence: evidence ?? undefined,
       negotiation: negotiation ?? undefined,
-      isPlatformAutoApproved: existing!.isPlatformAutoApproved || rawStatus === "JUDGING",
+      isPlatformAutoApproved: existing?.isPlatformAutoApproved === true || rawStatus === "JUDGING",
       slaDueDate: toDate(source.due_date ?? source.return_seller_due_date) ?? undefined,
       lastSyncedAt: new Date(),
       statusChangedAt: statusChanged ? new Date() : undefined,
@@ -454,7 +454,9 @@ function normalizeShopeeItems(
     .map((li) => {
       const externalSkuId =
         li.model_id !== undefined && li.model_id !== null ? String(li.model_id) : null;
-      const channelSku = (li.variation_sku as string) || (li.item_sku as string) || externalSkuId || "";
+      const channelSku = li.item_id != null && externalSkuId != null
+        ? String(li.item_id) + ":" + externalSkuId
+        : (li.variation_sku as string) || (li.item_sku as string) || externalSkuId || "";
       return {
         externalSkuId,
         channelSku,

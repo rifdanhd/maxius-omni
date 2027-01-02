@@ -343,8 +343,8 @@ function buildQueryParams(input: {
   }
   params.set("sort", input.sort.field);
   params.set("dir", input.sort.dir);
-  if (input.from) params.set("from", input.from);
-  if (input.to) params.set("to", input.to);
+  if (input.from) params.set("from", /^\d{4}-\d{2}-\d{2}$/.test(input.from) ? input.from + "T00:00:00+07:00" : input.from);
+  if (input.to) params.set("to", /^\d{4}-\d{2}-\d{2}$/.test(input.to) ? input.to + "T00:00:00+07:00" : input.to);
   if (input.platform !== "all") params.set("platform", input.platform);
   if (input.account !== "all") params.set("account", input.account);
   if (input.category !== "all") params.set("category", input.category);
@@ -422,7 +422,7 @@ export default function OrdersPage() {
       const tab = params.get("tab");
       if (tab && TABS.some((item) => item.id === tab && item.id !== "returned")) setActiveTab(tab);
       const subTab = params.get("subtab");
-      if (subTab) setActiveSubTab(subTab);
+      if (tab && subTab && SUB_TABS[tab]?.some(item => item.id === subTab)) setActiveSubTab(subTab);
       const initialQ = params.get("q") ?? "";
       setQ(initialQ);
       setSearchInput(initialQ);
@@ -481,6 +481,7 @@ export default function OrdersPage() {
     let cancelled = false;
     (async () => {
       setLoading(true);
+      setSelected(new Set());
       setError(null);
       try {
         const data = await fetchOrders({ page, tab: currentTab, subTab: currentSubTab, q, searchType: searchType.id, sort, from, to, platform: platformFilter, account: accountFilter, category: categoryFilter });
@@ -494,6 +495,10 @@ export default function OrdersPage() {
       } catch (e) {
         console.error(e);
         if (cancelled) return;
+        setOrders([]);
+        setCounts({});
+        setTotal(0);
+        setPageCount(1);
         setError(e instanceof Error ? e.message : "Terjadi kesalahan saat memuat pesanan.");
       } finally {
         if (!cancelled) setLoading(false);
@@ -507,8 +512,7 @@ export default function OrdersPage() {
   const handleTab = (id: string) => {
     if (id === "returned") { router.push("/orders/returns"); return; }
     setActiveTab(id);
-    // Tab "Telah Diproses" default ke sub-tab "Menunggu Diambil Kurir"
-    setActiveSubTab(id === "shipped" ? "delivered" : "all");
+    setActiveSubTab("all");
     setPage(1);
   };
 
@@ -987,12 +991,24 @@ export default function OrdersPage() {
   };
 
   const busy = syncing || bgActive;
+  const queueCount = (statuses: readonly string[] | null) => (statuses ?? Object.keys(counts))
+    .reduce((sum, status) => sum + (counts[status] ?? 0), 0).toLocaleString("id-ID");
+  const guidance: Record<string, string> = {
+    unpaid: "Tunggu pembayaran sebelum menyiapkan pengiriman.",
+    new: "Marketplace masih memeriksa pembayaran. Tunggu status Perlu Diproses.",
+    ready: "Periksa batas kirim, varian, dan jumlah barang sebelum mengatur pengiriman.",
+    shipped: activeSubTab === "delivered" ? "Cocokkan label dan nomor resi sebelum menyerahkan paket ke kurir."
+      : activeSubTab === "in_transit" ? "Pantau perjalanan paket melalui detail pesanan."
+      : "Pisahkan paket yang menunggu kurir dari paket yang sudah dalam perjalanan.",
+    completed: "Buka detail pesanan untuk memeriksa riwayat pengiriman.",
+    cancelled: "Periksa riwayat pembatalan dan alokasi stok sebelum melakukan koreksi.",
+  };
 
   return (
     <div className="flex min-h-full min-w-0 flex-col gap-4 p-3 font-sans sm:p-6">
       <PageHeader
         title="Kelola Pesanan"
-        description="Sinkronkan pesanan sekaligus lengkapi resi dari toko Anda. Atur pengiriman, lalu cetak label sebelum menyerahkan paket ke kurir."
+        description="Mulai dari pesanan yang perlu diproses, lalu periksa paket yang menunggu kurir."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => bgActive ? setSyncProgressOpen(true) : void handleSync()} disabled={syncing || refreshingShipping} className="gap-2">
@@ -1002,7 +1018,7 @@ export default function OrdersPage() {
             <Button variant="outline" onClick={() => setHistoryOpen(true)} disabled={busy} className="gap-2">
               <Calendar size={16} /> Ambil Riwayat
             </Button>
-            <Button variant="outline" disabled={orders.length === 0} onClick={handleExportVisible} className="gap-2">
+            <Button variant="outline" disabled={loading || orders.length === 0} onClick={handleExportVisible} className="gap-2">
               <Download size={16} /> Unduh CSV
             </Button>
           </div>
@@ -1083,10 +1099,23 @@ export default function OrdersPage() {
       )}
 
       <DataCard className="min-w-0 shrink-0" contentClassName="min-w-0 p-0">
+        <nav aria-label="Antrean pengiriman" className="grid grid-cols-1 gap-2 border-b p-3 sm:grid-cols-3">
+          {([
+            ["ready", "all", "Perlu diproses", ["AWAITING_SHIPMENT"]],
+            ["shipped", "delivered", "Menunggu kurir", ["AWAITING_COLLECTION"]],
+            ["shipped", "in_transit", "Dalam pengiriman", ["IN_TRANSIT", "PARTIALLY_SHIPPING"]],
+          ] as const).map(([tab, sub, label, statuses]) => (
+            <button key={String(label)} type="button" aria-pressed={activeTab === tab && activeSubTab === sub}
+              onClick={() => { handleTab(tab); setActiveSubTab(sub); }}
+              className="flex min-h-11 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5">
+              {label}<strong className="tabular-nums">{loading ? "…" : error ? "—" : queueCount(statuses)}</strong>
+            </button>
+          ))}
+        </nav>
         {/* Tab status — garis bawah, jumlah di samping label (gaya Shopee) */}
         <label className="flex items-center gap-3 border-b p-3 text-sm md:hidden">Status
           <select className="min-w-0 flex-1 rounded-md border bg-background p-2" value={activeTab} onChange={(e) => handleTab(e.target.value)}>
-            {TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}{tab.id === "ready" ? " (" + (counts.AWAITING_SHIPMENT ?? 0) + ")" : ""}</option>)}
+            {TABS.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}{!loading && !error && tab.id !== "returned" ? " (" + queueCount(tab.statuses) + ")" : ""}</option>)}
           </select>
         </label>
         <div className="hidden md:flex items-center overflow-x-auto border-b border-border bg-card px-2 sm:px-4" role="tablist">
@@ -1117,15 +1146,16 @@ export default function OrdersPage() {
 
         {/* Sub-tab sebagai chip (gaya TikTok Shop) */}
         {currentSubTabs && (
-          <div className="flex items-center gap-2 overflow-x-auto border-b border-border bg-card px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5">
             {currentSubTabs.map((sub) => {
               const subCount = sub.statuses.reduce((acc, s) => acc + (counts[s] ?? 0), 0);
               const active = activeSubTab === sub.id;
               return (
                 <button
                   key={sub.id}
+                  aria-pressed={active}
                   onClick={() => handleSubTab(sub.id)}
-                  className={`whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:bg-muted"
+                  className={`min-h-9 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:bg-muted"
                     }`}
                 >
                   {sub.label} ({subCount.toLocaleString("id-ID")})
@@ -1135,25 +1165,33 @@ export default function OrdersPage() {
           </div>
         )}
 
+        {guidance[activeTab] && <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3 text-sm">
+          <p>{guidance[activeTab]}</p>
+          {activeTab === "ready" && <button type="button" aria-pressed={sort.id === "deadline_soon"} className="py-1 font-medium text-primary underline"
+            onClick={() => { setSort(SORT_OPTIONS.find(item => item.id === "deadline_soon")!); setPage(1); }}>
+            {sort.id === "deadline_soon" ? "Urutan batas kirim terdekat aktif" : "Urutkan batas kirim terdekat"}
+          </button>}
+        </div>}
         {/* Filter */}
         <div className="flex flex-col gap-3 border-b border-border bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex h-9 min-w-0 flex-1 basis-full overflow-hidden rounded-md border border-border bg-card focus-within:ring-2 focus-within:ring-ring sm:basis-auto sm:max-w-xl">
+            <div className="flex min-w-0 flex-1 basis-full flex-col overflow-hidden sm:h-10 sm:flex-row rounded-md border border-border bg-card focus-within:ring-2 focus-within:ring-ring sm:basis-auto sm:max-w-xl">
               <select
                 aria-label="Jenis pencarian"
                 value={searchType.id}
                 onChange={(e) => handleSearchTypeChange(e.target.value)}
-                className="border-r border-border bg-muted px-3 text-sm font-medium text-foreground outline-none"
+                className="min-h-10 border-border bg-muted px-3 text-sm font-medium text-foreground outline-none sm:border-r"
               >
                 {SEARCH_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}
               </select>
               <div className="flex min-w-0 flex-1 items-center gap-2 px-3">
                 <input
                   type="text"
+                  aria-label={searchType.placeholder}
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder={searchType.placeholder}
-                  className="w-full min-w-0 bg-transparent text-sm outline-none"
+                  className="min-h-10 w-full min-w-0 bg-transparent text-sm outline-none"
                 />
                 <Search size={16} className="shrink-0 text-muted-foreground" />
               </div>

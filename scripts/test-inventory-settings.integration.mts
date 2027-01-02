@@ -192,6 +192,8 @@ await ok("HANDLER /api/inventory/mappings: produk baru ber-threshold setting bra
 });
 
 /* ─────────────────────── 3 — Sync gate ─────────────────────── */
+// Exercise the channel gate and adapter after the initial stock gate.
+await prisma.inventorySetting.upsert({ where: { businessId: business.id }, create: { id: business.id, businessId: business.id, stockBaselineReady: true }, update: { stockBaselineReady: true } });
 const gateProduct = await prisma.masterProduct.create({ data: { name: "Gate fixture", businessId: business.id } });
 const gateVariant = await prisma.productVariant.create({ data: { masterProductId: gateProduct.id, sku: "GATE", stock: 50 } });
 for (const [accountId, channelSku] of [[acc.id, "SET-GATE-1"], [acc.id, "SET-GATE-2"], [accShopee.id, "SET-GATE-S1"], [accShopee.id, "SET-GATE-S2"]]) {

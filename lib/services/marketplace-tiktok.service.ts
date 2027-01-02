@@ -871,7 +871,9 @@ async function importOneTikTokProduct(params: {
         }
 
         let variantId: string | null = null;
-        if (sku.sellerSku) {
+        const duplicate = !!sku.sellerSku?.trim() &&
+          product.skus.filter((item) => item.sellerSku?.trim() === sku.sellerSku?.trim()).length > 1;
+        if (sku.sellerSku && !duplicate) {
           await lockSellerSkus(tx, businessId, [sku.sellerSku]);
           const resolution = await findMasterSku(tx, businessId, sku.sellerSku);
           if (resolution?.variantId && !resolution.ambiguous) {
@@ -879,7 +881,7 @@ async function importOneTikTokProduct(params: {
           }
         }
 
-        if (!variantId && !productId) {
+        if (!duplicate && !variantId && !productId) {
           const existingMasterId = await findExistingMasterByNameTikTok(tx, businessId, title);
           if (existingMasterId) {
             productId = existingMasterId;
@@ -898,7 +900,7 @@ async function importOneTikTokProduct(params: {
           }
         }
 
-        if (!variantId && productId) {
+        if (!duplicate && !variantId && productId) {
           const variant = await tx.productVariant.create({
             data: {
               masterProductId: productId,
@@ -954,7 +956,7 @@ async function importOneTikTokProduct(params: {
             mappingId: mapping.id,
             sellerSku: sku.sellerSku ?? channelSku,
             candidateIds: [],
-            reason: "SKU belum memiliki varian master.",
+            reason: duplicate ? "SKU seller ganda pada varian listing yang sama." : "SKU belum memiliki varian master.",
           });
         } else {
           stats.importedVariants += 1;

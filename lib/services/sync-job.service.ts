@@ -394,7 +394,8 @@ export async function processDueSyncJobs(opts?: {
       ...(opts?.businessId ? businessWhere.syncJob(opts.businessId) : {}),
       ...(opts?.variantId ? { variantId: opts.variantId } : {}),
     },
-    orderBy: { createdAt: "asc" },
+    // Process untouched jobs first, then the earliest due retry.
+    orderBy: [{ nextRetryAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }, { id: "asc" }],
     take: opts?.limit ?? 50,
   });
 

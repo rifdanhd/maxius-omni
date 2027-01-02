@@ -153,23 +153,35 @@ export async function recordManualStockMovement(
   return result;
 }
 
-/**
- * Status order yang membatalkan pemotongan (stok direstore) — order batal
- * ATAU di-refund setelah dikirim (BUGFIX: REFUNDED sebelumnya tidak pernah
- * me-restore stok, padahal barang tidak jadi terjual).
- */
+// Both states stop deductions. Only cancellation releases stock automatically.
 export const CANCEL_STATUSES = new Set<string>(["CANCELLED", "REFUNDED"]);
 export const ACTIVE_ORDER_STOCK_STATUSES = ["AWAITING_SHIPMENT", "AWAITING_COLLECTION", "PARTIALLY_SHIPPING", "IN_TRANSIT"];
 
-/**
- * cancelReasonForStatus — status order batal/refund → reason ledger restore
- * (atau null). Reason DIBEDAKAN per status supaya audit trail jelas
- * asal-usulnya: ORDER_CANCELLED vs ORDER_REFUNDED.
- */
 export function cancelReasonForStatus(status: string): StockReason | null {
-  if (status === "CANCELLED") return STOCK_REASONS.ORDER_CANCELLED;
-  if (status === "REFUNDED") return STOCK_REASONS.ORDER_REFUNDED;
-  return null;
+  return status === "CANCELLED" ? STOCK_REASONS.ORDER_CANCELLED : null;
+}
+
+// Preserve immutable ORDER entries. Later deductions use a deterministic
+// cumulative suffix, protected by the same Order lock and ledger uniqueness.
+function deltaPrefix(orderId: string) {
+  return "delta:" + crypto.createHash("sha256").update(orderId).digest("hex") + ":";
+}
+
+export async function orderDebits(tx: Prisma.TransactionClient, orderId: string) {
+  const rows = await tx.stockLedger.groupBy({
+    by: ["variantId"], where: { reason: STOCK_REASONS.ORDER,
+      OR: [{ referenceId: orderId }, { referenceId: { startsWith: deltaPrefix(orderId) } }] },
+    _sum: { changeQty: true }, orderBy: { variantId: "asc" },
+  });
+  return new Map(rows.map(row => [row.variantId, -(row._sum.changeQty ?? 0)] as const));
+}
+
+export async function returnedUnits(tx: Prisma.TransactionClient, orderId: string, variantId: string) {
+  const result = await tx.returnItem.aggregate({
+    where: { variantId, returnRequest: { orderId }, restockedAt: { not: null } },
+    _sum: { qty: true },
+  });
+  return result._sum.qty ?? 0;
 }
 
 /**
@@ -299,13 +311,15 @@ export async function deductStockForOrder(orderId: string): Promise<{
         select: { id: true },
       });
       if (restored) return;
-      const recorded = await tx.stockLedger.findMany({
-        where: { reason: STOCK_REASONS.ORDER, referenceId: order.id },
-        select: { variantId: true },
+      const deducted = await orderDebits(tx, order.id);
+      const currentItems = await tx.orderItem.findMany({
+        where: { orderId, variantId: { not: null } }, select: { variantId: true, qty: true },
       });
-      const deducted = new Set(recorded.map((entry) => entry.variantId));
-      for (const entry of plan.filter((entry) => !deducted.has(entry.variantId))) {
-        const result = await atomicDeduct(tx, entry, order.id);
+      for (const total of buildDeductPlan(currentItems, `Order ${order.orderNo} (${locked[0].status})`, order.accountId)) {
+        const prior = deducted.get(total.variantId) ?? 0;
+        if (prior >= total.qty) continue;
+        const entry = { ...total, qty: total.qty - prior };
+        const result = await atomicDeduct(tx, entry, order.id, prior ? deltaPrefix(order.id) + total.qty : order.id);
         if (!result) {
           // Count 0 = stok tidak cukup → lempar supaya SEMUA varian order ini
           // di-rollback (jangan setengah terpotong).
@@ -372,7 +386,8 @@ export class InsufficientStockError extends Error {
 async function atomicDeduct(
   tx: Prisma.TransactionClient,
   entry: DeductPlanEntry,
-  orderId: string
+  orderId: string,
+  referenceId: string
 ): Promise<{ variantId: string; changeQty: number; stockAfter: number } | null> {
   await tx.$queryRaw`SELECT set_config('maxius.stock_order_id', ${orderId}, true)`;
   const res = await tx.productVariant.updateMany({
@@ -392,7 +407,7 @@ async function atomicDeduct(
        reason: STOCK_REASONS.ORDER,
        // referenceId WAJIB terisi (order id) — bagian dari kunci idempotency
        // unique (reason, referenceId, variantId).
-       referenceId: orderId,
+       referenceId,
        note: entry.note ?? null,
        stockAfter: after.stock,
        accountId: entry.accountId ?? null,
@@ -441,11 +456,13 @@ export async function restoreStockForCanceledOrder(
   if (!order) return { ok: false, reason: "order not found" };
   if (order.importOnly) return { ok: true, already: true, reason: "import_only tidak memengaruhi stok" };
 
+  if (reason !== STOCK_REASONS.ORDER_CANCELLED) return { ok: true, already: true, reason: "Refund menunggu verifikasi barang kembali." };
   const restores: Array<{ variantId: string; changeQty: number; stockAfter: number }> = [];
 
   try {
     await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${order.id} FOR UPDATE`;
+      const [locked] = await tx.$queryRaw<{status: string}[]>`SELECT "status" FROM "Order" WHERE "id" = ${order.id} FOR UPDATE`;
+      if (locked?.status !== "CANCELLED") return;
       const already = await tx.stockLedger.findFirst({
         where: {
           reason: { in: [STOCK_REASONS.ORDER_CANCELLED, STOCK_REASONS.ORDER_REFUNDED] },
@@ -454,40 +471,30 @@ export async function restoreStockForCanceledOrder(
         select: { id: true },
       });
       if (already) return;
-      const deductions = await tx.stockLedger.findMany({
-        where: { reason: STOCK_REASONS.ORDER, referenceId: order.id },
-        select: { id: true, variantId: true, changeQty: true },
-        orderBy: { variantId: "asc" },
-      });
-      for (const d of deductions) {
-        const variant = await tx.productVariant.findUnique({
-          where: { id: d.variantId },
-          select: { id: true, stock: true, sku: true, masterProduct: { select: { name: true } } },
-        });
-        if (!variant) continue;
-
-        const changeQty = Math.abs(d.changeQty);
-        const stockAfter = variant.stock + changeQty;
+      const deductions = await orderDebits(tx, order.id);
+      for (const [variantId, qty] of deductions) {
+        const changeQty = qty - await returnedUnits(tx, order.id, variantId);
+        if (changeQty <= 0) continue;
         await tx.$queryRaw`SELECT set_config('maxius.restore_order_id', ${order.id}, true)`;
-        await tx.productVariant.update({
-          where: { id: d.variantId },
-          data: { stock: { increment: changeQty } },
+        const { stock: stockAfter } = await tx.productVariant.update({
+          where: { id: variantId }, data: { stock: { increment: changeQty } },
+          select: { stock: true },
         });
         // Unique (reason, referenceId, variantId) → restore ganda bersamaan
         // saling gugur (rollback), stok tidak bertambah dua kali.
          await tx.stockLedger.create({
            data: {
              id: crypto.randomUUID(),
-                          variantId: d.variantId,
+                          variantId,
              changeQty,
              reason,
              referenceId: order.id,
-             note: `Restore order ${order.orderNo} (status ${order.status}, batal/refund)`,
+             note: `Restore order ${order.orderNo} (status ${order.status}, batal)`,
              stockAfter,
              accountId: order.accountId,
            },
          });
-        restores.push({ variantId: d.variantId, changeQty, stockAfter });
+        restores.push({ variantId, changeQty, stockAfter });
       }
     });
   } catch (error) {

@@ -38,6 +38,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/education": "Panduan",
   "/logs": "Log Sistem",
   "/wms": "WMS",
+  "/wms/warehouse": "Gudang Utama",
   "/customers": "Pelanggan",
   "/chat": "Chat",
   "/market": "Market",
