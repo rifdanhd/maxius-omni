@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
-import { shopeeProductStatus } from "@/lib/services/shopee-product-status";
+import { SHOPEE_ITEM_STATUSES, isShopeeInactiveStatus, normalizeShopeeItemStatus, shopeeProductStatus } from "@/lib/services/shopee-product-status";
 import { logStockPush } from "@/lib/services/sync-log.util";
 import { applyMarketplaceCover } from "@/lib/services/gallery.service";
 import type { SyncPushItemResult } from "@/lib/services/sync.service";
@@ -463,8 +463,18 @@ export type ShopeeSyncSelection = {
   products?: Array<{ accountId: string; productId: string }>;
 };
 
+export type ShopeeSyncAccountResult = {
+  accountId: string;
+  label: string;
+  items: number;
+  models: number;
+  matched: number;
+  unmatched?: number;
+  error?: string;
+};
+
 export async function syncShopeeListings(businessId: string, accountId?: string, selection?: ShopeeSyncSelection): Promise<
-  Array<{ accountId: string; label: string; items: number; models: number; matched: number; error?: string }>
+  ShopeeSyncAccountResult[]
 > {
   const accounts = await prisma.platformAccount.findMany({
     where: { platform: "SHOPEE", businessId, ...(accountId ? { id: accountId } : {}),
@@ -472,7 +482,7 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
         : selection?.accountIds ? { id: { in: selection.accountIds } } : {}) },
     include: { appCredential: true },
   });
-  const results: Array<{ accountId: string; label: string; items: number; models: number; matched: number; error?: string }> = [];
+  const results: ShopeeSyncAccountResult[] = [];
   for (const account of accounts) {
     if (account.isFrozen || !account.accessToken || !account.externalShopId) {
       results.push({ accountId: account.id, label: account.label, items: 0, models: 0, matched: 0, error: account.isFrozen ? "Toko dibekukan. Hubungi admin." : "Koneksi toko belum lengkap. Hubungkan ulang melalui Pengaturan Toko." });
@@ -481,9 +491,9 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
     try {
       const existing = await prisma.productMapping.findMany({
         where: { accountId: account.id },
-        select: { id: true, channelSku: true, variantId: true },
+        select: { id: true, channelSku: true, variantId: true, platformStatus: true, platformStatusRaw: true },
       });
-      const byChannelSku = new Map(existing.map((m) => [m.channelSku, m.id]));
+      const byChannelSku = new Map(existing.map((m) => [m.channelSku, m]));
       const variantByChannelSku = new Map(
         existing.filter((m) => m.variantId != null).map((m) => [m.channelSku, m.variantId as string])
       );
@@ -491,93 +501,151 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
       const productIds = selection?.products
         ? [...new Set(selection.products.filter((product) => product.accountId === account.id).map((product) => Number(product.productId)))]
         : null;
-      let offset = 0;
+      // Hanya scan penuh (tanpa pilih produk) yang boleh menandai listing hilang.
+      const fullScan = productIds === null;
+      let complete = true;
+      const seenChannelSkus = new Set<string>();
       let itemCount = 0;
       let modelCount = 0;
       let matched = 0;
-      for (let page = 0; page < 200; page++) {
-        const { items, hasNextPage, nextOffset } = productIds
-          ? { items: productIds.slice(offset, offset + 50).map((item_id) => ({ item_id })),
-              hasNextPage: offset + 50 < productIds.length, nextOffset: offset + 50 }
-          : await withRefreshedToken(account, (token, shopId, creds) =>
-              getItemList(token, shopId, { offset, pageSize: 50 }, creds));
-        if (items.length === 0) break;
-        itemCount += items.length;
-        const infos = await withRefreshedToken(account, (token, shopId, creds) =>
-          getItemBaseInfo(token, shopId, items.map((i) => i.item_id), creds)
-        );
-        for (const info of infos) {
-          const itemId = Number(info.item_id);
-          if (productIds && !productIds.includes(itemId)) continue;
-          const title = (info.item_name as string | undefined) ?? null;
-          const status = (info.item_status as string | undefined) ?? null;
-          const itemSku = info.item_sku as string | undefined;
-          const { models } = await withRefreshedToken(account, (token, shopId, creds) =>
-            getModelList(token, shopId, itemId, creds)
-          );
-          modelCount += models.length;
-          const image = itemBaseImage(info);
-          if (image) {
-            const imageCandidates =
-              models.length === 0
-                ? [`${itemId}:0`, itemSku]
-                : models.flatMap((mm) => [`${itemId}:${mm.model_id}`, mm.model_sku]);
-            for (const c of imageCandidates) {
-              if (!c) continue;
-              const vid = variantByChannelSku.get(c) ?? variantByChannelSku.get(`${itemId}:${c}`);
-              if (vid && !imageByVariant.has(vid)) imageByVariant.set(vid, image);
-            }
-          }
-          const touch = async (
-            candidates: Array<string | undefined>,
-            extraTitle: string | null,
-            extraStatus: string | null,
-            stock?: number | null,
-            sellerSku?: string | null
-          ) => {
-            for (const c of candidates) {
-              if (!c) continue;
-              const id = byChannelSku.get(c) ?? byChannelSku.get(`${itemId}:${c}`);
-              if (!id) continue;
-              await prisma.productMapping.update({
-                where: { id },
-                data: {
-                  platformProductId: String(itemId),
-                  platformTitle: extraTitle,
-                  platformStatus: extraStatus,
-                  platformStatusRaw: JSON.stringify(info).slice(0, 8000),
-                  // Refresh snapshot stok Shopee (tampilan "Stok" di halaman
-                  // Produk) — parser stock_info_v2; null = tak diketahui →
-                  // biarkan, JANGAN menulis 0.
-                  ...(stock != null ? { platformStock: stock } : {}),
-                  ...(sellerSku ? { sellerSku } : {}),
-                  lastSyncedAt: new Date(),
-                },
-              });
-              matched++;
-              return true;
-            }
-            return false;
-          };
-          if (models.length === 0) {
-            await touch([`${itemId}:0`, itemSku], title, status, readStockInfo(info), itemSku ?? null);
+      let unmatched = 0;
+      const statuses = fullScan ? [...SHOPEE_ITEM_STATUSES] : [null];
+      for (const statusFilter of statuses) {
+        let offset = 0;
+        for (let page = 0; page < 200; page++) {
+          let pageItems: Array<{ item_id: number }>;
+          let hasNextPage: boolean;
+          let nextOffset: number;
+          if (productIds) {
+            pageItems = productIds.slice(offset, offset + 50).map((item_id) => ({ item_id }));
+            hasNextPage = offset + 50 < productIds.length;
+            nextOffset = offset + 50;
           } else {
-            for (const m of models) {
-              await touch(
-                [`${itemId}:${m.model_id}`, m.model_sku],
-                title ? `${title} (${m.model_sku ?? m.model_id})` : (m.model_sku ?? null),
-                m.model_status ?? status,
-                readStockInfo(m),
-                m.model_sku ?? null
-              );
+            const listed = await withRefreshedToken(account, (token, shopId, creds) =>
+              getItemList(token, shopId, { offset, pageSize: 50, ...(statusFilter ? { itemStatus: [statusFilter] } : {}) }, creds));
+            pageItems = listed.items;
+            hasNextPage = listed.hasNextPage;
+            nextOffset = listed.nextOffset;
+          }
+          if (pageItems.length === 0) break;
+          itemCount += pageItems.length;
+          const infos = await withRefreshedToken(account, (token, shopId, creds) =>
+            getItemBaseInfo(token, shopId, pageItems.map((i) => i.item_id), creds)
+          );
+          // Respons tidak lengkap → anggap parsial; jangan pernah tandai listing hilang.
+          if (infos.length < pageItems.length) complete = false;
+          for (const info of infos) {
+            const itemId = Number(info.item_id);
+            if (productIds && !productIds.includes(itemId)) continue;
+            const title = (info.item_name as string | undefined) ?? null;
+            const rawItemStatus = normalizeShopeeItemStatus(info.item_status as string | undefined) || null;
+            const itemInactive = isShopeeInactiveStatus(rawItemStatus);
+            const itemSku = info.item_sku as string | undefined;
+            let models: Array<{ model_id: number; model_sku?: string; model_status?: string; stock_info?: unknown }>;
+            try {
+              models = (await withRefreshedToken(account, (token, shopId, creds) =>
+                getModelList(token, shopId, itemId, creds)
+              )).models;
+            } catch (e) {
+              complete = false;
+              throw e;
+            }
+            modelCount += models.length;
+            const image = itemBaseImage(info);
+            if (image) {
+              const imageCandidates =
+                models.length === 0
+                  ? [`${itemId}:0`, itemSku]
+                  : models.flatMap((mm) => [`${itemId}:${mm.model_id}`, mm.model_sku]);
+              for (const c of imageCandidates) {
+                if (!c) continue;
+                const vid = variantByChannelSku.get(c) ?? variantByChannelSku.get(`${itemId}:${c}`);
+                if (vid && !imageByVariant.has(vid)) imageByVariant.set(vid, image);
+              }
+            }
+            const touch = async (
+              candidates: Array<string | undefined>,
+              extraTitle: string | null,
+              extraStatus: string | null,
+              stock?: number | null,
+              sellerSku?: string | null
+            ) => {
+              for (const c of candidates) {
+                if (!c) continue;
+                const mapping = byChannelSku.get(c) ?? byChannelSku.get(`${itemId}:${c}`);
+                if (!mapping) continue;
+                const normalizedStatus = normalizeShopeeItemStatus(extraStatus) || rawItemStatus;
+                const inactive = itemInactive || isShopeeInactiveStatus(normalizedStatus);
+                await prisma.productMapping.update({
+                  where: { id: mapping.id },
+                  data: {
+                    platformProductId: String(itemId),
+                    platformTitle: extraTitle,
+                    platformStatus: normalizedStatus,
+                    platformStatusRaw: JSON.stringify(info).slice(0, 8000),
+                    // Refresh snapshot stok Shopee (tampilan "Stok" di halaman
+                    // Produk) — parser stock_info_v2; null = tak diketahui →
+                    // biarkan, JANGAN menulis 0.
+                    ...(stock != null ? { platformStock: stock } : {}),
+                    ...(sellerSku ? { sellerSku } : {}),
+                    lastSyncedAt: new Date(),
+                  },
+                });
+                if (inactive && mapping.variantId) {
+                  await prisma.productVariant.updateMany({ where: { id: mapping.variantId }, data: { isArchived: true } });
+                }
+                seenChannelSkus.add(mapping.channelSku);
+                matched++;
+                return true;
+              }
+              return false;
+            };
+            if (models.length === 0) {
+              await touch([`${itemId}:0`, itemSku], title, rawItemStatus, readStockInfo(info), itemSku ?? null);
+            } else {
+              for (const m of models) {
+                const modelStatus = normalizeShopeeItemStatus(m.model_status) || rawItemStatus;
+                await touch(
+                  [`${itemId}:${m.model_id}`, m.model_sku],
+                  title ? `${title} (${m.model_sku ?? m.model_id})` : (m.model_sku ?? null),
+                  modelStatus,
+                  readStockInfo(m),
+                  m.model_sku ?? null
+                );
+              }
             }
           }
+          if (!hasNextPage) break;
+          if (nextOffset <= offset || page === 199) { complete = false; break; }
+          offset = nextOffset;
         }
-        if (!hasNextPage || nextOffset <= offset) break;
-        offset = nextOffset;
       }
+
+      // Listing yang tidak muncul di scan penuh & lengkap → tandai hilang.
+      // Jangan pernah mengarsipkan bila fetch gagal, terpotong, atau hanya sebagian.
+      if (fullScan && complete) {
+        const missing = existing.filter((m) => !seenChannelSkus.has(m.channelSku));
+        const affectedVariants = new Set<string>();
+        for (const m of missing) {
+          await prisma.productMapping.update({
+            where: { id: m.id },
+            data: { platformStatus: "UNMATCHED", lastSyncedAt: new Date() },
+          });
+          if (m.variantId) affectedVariants.add(m.variantId);
+          unmatched++;
+        }
+        for (const variantId of affectedVariants) {
+          const siblings = await prisma.productMapping.findMany({
+            where: { variantId },
+            select: { platformStatus: true, platformStatusRaw: true },
+          });
+          const stillActive = siblings.some((s) => !isShopeeInactiveStatus(s.platformStatus, s.platformStatusRaw));
+          if (!stillActive) await prisma.productVariant.updateMany({ where: { id: variantId }, data: { isArchived: true } });
+        }
+      }
+
       await backfillMasterImages(imageByVariant);
-      results.push({ accountId: account.id, label: account.label, items: itemCount, models: modelCount, matched });
+      results.push({ accountId: account.id, label: account.label, items: itemCount, models: modelCount, matched, unmatched });
     } catch (e) {
       results.push({
         accountId: account.id,

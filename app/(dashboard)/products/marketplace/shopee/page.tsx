@@ -121,6 +121,7 @@ export default function ShopeeMarketplacePage() {
   const display = useShopeeDisplay();
   const [syncingAll, setSyncingAll] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importAccounts, setImportAccounts] = useState<string[]>([]);
   const [importLimit, setImportLimit] = useState(100);
@@ -257,6 +258,7 @@ export default function ShopeeMarketplacePage() {
         body: JSON.stringify({
           accountIds: importAccounts,
           limit: importLimit,
+          confirmCreateMasters: true,
         }),
       });
       const data = (await res.json().catch(() => null)) as ImportResponse | null;
@@ -369,16 +371,42 @@ export default function ShopeeMarketplacePage() {
                 Batal
               </button>
               <button
-                onClick={runImport}
+                onClick={() => setConfirmImportOpen(true)}
                 disabled={importing || importAccounts.length === 0}
                 className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {importing ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                {importing ? "Mengimpor..." : "Mulai impor"}
+                {importing ? "Mengimpor..." : "Lanjut impor"}
               </button>
             </div>
           </DialogContent>
       </Dialog>
+
+      <AlertDialog open={confirmImportOpen} onOpenChange={(open) => { if (!importing) setConfirmImportOpen(open); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Buat produk master baru dari Shopee?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Impor akan menambahkan listing Shopee berstatus <b>NORMAL</b> ke katalog pusat sebagai produk master dan varian baru
+              ({importAccounts.length} toko dipilih, batas {importLimit} produk). Listing yang sudah terhubung hanya diperbarui.
+              Listing nonaktif (UNLIST, BANNED, DELETED) tidak dibuatkan master. Lanjutkan hanya jika Anda menyetujui produk master dibuat otomatis.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={importing}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={importing}
+              onClick={(event) => {
+                event.preventDefault();
+                setConfirmImportOpen(false);
+                void runImport();
+              }}
+            >
+              Ya, impor dan buat master
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={Boolean(pendingSync)} onOpenChange={(open) => { if (!open) setPendingSync(null); }}>
         <AlertDialogContent>
