@@ -76,6 +76,10 @@ try {
   await Promise.all(
     Array.from({ length: 16 }, (_, i) => deductStockForOrder("o" + (i % 8))),
   );
+  // Let the detached order handlers finish before running the worker in a second process.
+  await new Promise<void>((resolve) =>
+    process.once("beforeExit", () => resolve()),
+  );
   await drainStockOutbox(200, businessId);
   const variant = await p.productVariant.findUniqueOrThrow({
     where: { id: variantId },

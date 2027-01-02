@@ -54,6 +54,8 @@ test("Operasional satu gudang dengan aplikasi dan API lokal", async ({
               if (api === "/api/orders") {
                 return url.searchParams.get("status") === "AWAITING_SHIPMENT";
               }
+              if (api === "/api/sync-jobs")
+                return url.searchParams.get("limit") === "50";
               return api !== "/api/products" || url.searchParams.has("page");
             },
             { timeout: 30000 },
