@@ -47,7 +47,8 @@ export async function splitSku(businessId: string, userId: string, input: z.infe
         productMapping: { select: { accountId: true, account: { select: { businessId: true } } } } }
     });
     if (!row || row.productMapping.some(m => m.account.businessId !== businessId) ||
-        row.skuKeys.some(k => k.businessId !== businessId || k.sellerSku !== seller)) return conflict(stale);
+        row.skuKeys.some(k => k.businessId !== businessId)) return conflict(stale);
+    await lockSellerSkus(tx, businessId, row.skuKeys.map(k => k.sellerSku));
     const wh = row.warehouseStock[0];
     if (row.warehouseStock.length > 1 || (wh && (wh.warehouse.businessId !== businessId ||
         wh.stock !== row.stock || wh.safetyStock !== row.safetyStock)))
@@ -111,11 +112,15 @@ export async function splitSku(businessId: string, userId: string, input: z.infe
       if (!await tx.stockOutbox.count({ where: { businessId, variantId: target.id, status: "PENDING" } }))
         await tx.stockOutbox.create({ data: { id: randomUUID(), eventKey: referenceId + ":" + target.id, businessId, variantId: target.id } });
     }
+    // Detach every seller-SKU key bound to the retired variant (including
+    // legacy aliases whose seller SKU differs from the listings) so sync or
+    // auto-link cannot resurrect the archived source variant.
+    const detachedKeys = await tx.masterSkuKey.updateMany({ where: { businessId, variantId }, data: { variantId: null } });
     await tx.masterSkuKey.upsert({ where: { businessId_sellerSku: { businessId, sellerSku: seller } },
       create: { businessId, sellerSku: seller, variantId: null }, update: { variantId: null } });
     await tx.syncLog.create({ data: { id: referenceId, accountId: row.productMapping[0].accountId,
       direction: "internal", kind: "central_sku_split", status: "SUCCESS", message: "Pemisahan SKU " + source.sku,
-      payload: JSON.stringify({ userId, variantId, warehouseId, productId, destinations, supersededJobs: queued, supersededEvents: events }) } });
+      payload: JSON.stringify({ userId, variantId, warehouseId, productId, destinations, supersededJobs: queued, supersededEvents: events, detachedKeys: detachedKeys.count }) } });
     return { updated: destinations.length, referenceId };
   }, { isolationLevel: "Serializable", timeout: 30000 });
 }
