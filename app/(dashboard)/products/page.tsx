@@ -56,6 +56,13 @@ type Variant = {
   mappings: Mapping[];
 };
 
+/** Listing cocok bila atribut marketplace-nya ada di daftar atribut varian (atau sama dengan nama varian). */
+function attributeMatches(m: Mapping, variantAttributes: string[], variantName?: string | null) {
+  const value = m.variantAttributes?.trim().toLowerCase();
+  if (!value || variantAttributes.length === 0) return true;
+  return variantAttributes.some((a) => a.trim().toLowerCase() === value) || (variantName ?? "").trim().toLowerCase() === value;
+}
+
 type Product = {
   id: string;
   name: string;
@@ -1159,12 +1166,18 @@ export default function MasterProductsPage() {
                                             <details className="mt-1 max-w-sm whitespace-normal text-xs">
                                               <summary className="cursor-pointer py-2 font-medium text-primary">
                                                 Lihat {new Set(v.mappings.map(m => m.account?.id).filter(Boolean)).size} toko
-                                                {(v.attributes?.length ?? 0) > 1 && " · Cek perbedaan atribut"}
+                                                {(() => {
+                                                  const mismatch = v.mappings.filter((m) => !attributeMatches(m, v.attributes ?? [], v.name)).length;
+                                                  return mismatch > 0 ? ` · ${mismatch} listing atribut berbeda` : (v.attributes?.length ?? 0) > 1 ? " · Atribut sesuai" : "";
+                                                })()}
                                               </summary>
                                               {v.mappings.map(m => (
                                                 <div key={m.id} className="mt-2 border-t pt-2 [overflow-wrap:anywhere]">
                                                   <strong>{m.account?.label} · {m.account?.platform === "TIKTOK_SHOP" ? "TikTok Shop" : m.account?.platform}</strong>
                                                   <p>{m.variantAttributes || "Atribut belum tersedia"}</p>
+                                                  {!attributeMatches(m, v.attributes ?? [], v.name) && (
+                                                    <p className="font-semibold text-red-600">Atribut ini tidak ada di varian {v.sku}. Periksa sebelum mengubah stok.</p>
+                                                  )}
                                                   <p className="break-all">SKU penjual {m.sellerSku || "belum tersedia"} · ID {m.channelSku}</p>
                                                 </div>
                                               ))}
