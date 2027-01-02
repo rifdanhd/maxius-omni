@@ -294,7 +294,7 @@ export default function DashboardPage() {
             {greet ? `${greet.salam}, ${greet.name ?? "Seller"}` : "Selamat datang"} 👋
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {greet ? `${greet.date} · ` : ""}Berikut ringkasan performa toko Anda.
+            {greet ? `${greet.date} · ` : ""}Periksa pesanan dan stok sebelum melihat penjualan.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -314,6 +314,20 @@ export default function DashboardPage() {
           </Button>
         </div>
       </header>
+
+      <section aria-labelledby="ops-today" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="ops-today" className="text-base font-semibold">Prioritas seluruh toko</h2>
+          <Link href="/wms/warehouse" className="py-2 text-sm font-semibold text-primary underline">Buka Gudang Utama</Link>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <TaskRow icon={Truck} label="Perlu diproses" value={summary.readyToShip} href="/orders?tab=ready&sort=deadline_soon" />
+          <TaskRow icon={AlertTriangle} label="Pesanan melebihi stok" value={summary.oversell} href="/inventory?tab=oversells" critical />
+          <TaskRow icon={Boxes} label="Stok menipis" value={summary.criticalStock} href="/inventory?tab=low" critical />
+          {opsKpi && <TaskRow icon={Info} label="Kirim stok bermasalah" value={opsKpi.mismatch.total} href="/inventory/mismatch" critical />}
+        </div>
+        <p className="text-xs text-muted-foreground"><strong>{summary.newOrders.toLocaleString("id-ID")} pesanan</strong> sejak 00.00 WIB, di luar pembatalan. Filter penjualan di bawah hanya berlaku untuk laporan penjualan.</p>
+      </section>
 
       <details className="rounded-2xl border border-border bg-card p-4">
         <summary className="cursor-pointer text-sm font-semibold">Filter penjualan · {accountLabel}</summary>
@@ -404,10 +418,10 @@ export default function DashboardPage() {
         />
       </section>
 
-      {/* ───────── Chart + panel samping ───────── */}
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+      {/* ───────── Grafik penjualan ───────── */}
+      <section className="grid grid-cols-1 gap-6">
         <Panel
-          className="xl:col-span-2"
+          className="min-w-0"
           title={chartMetric.title}
           subtitle={`Data dimuat ${analytics ? new Date(analytics.generatedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: DASHBOARD_TIME_ZONE }) : "—"} WIB`}
           action={
@@ -439,22 +453,13 @@ export default function DashboardPage() {
           </div>
         </Panel>
 
-        <Panel title="Yang Perlu Dilakukan" subtitle="Seluruh toko · kondisi terkini; pesanan baru dihitung sejak 00.00 WIB">
-          <div className="space-y-2.5">
-            <TaskRow icon={ShoppingCart} label="Pesanan Baru" value={summary.newOrders} href="/orders" />
-            <TaskRow icon={Truck} label="Siap Dikirim" value={summary.readyToShip} href="/orders" />
-            <TaskRow icon={Boxes} label="Stok Menipis" value={summary.criticalStock} href="/inventory?tab=low" critical />
-            <TaskRow icon={AlertTriangle} label="Oversell" value={summary.oversell} href="/inventory?tab=oversells" critical />
-          </div>
-        </Panel>
       </section>
 
       {/* ───────── Kesehatan operasional ───────── */}
       <Panel title="Kesehatan Operasional" subtitle="Seluruh toko · stok gudang terkini; error sinkronisasi 7 hari terakhir. Tidak mengikuti filter performa penjualan.">
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
           <StatCard icon={Boxes} title="Stok pusat siap jual" value={opsKpi ? opsKpi.centralStock.totalSellable.toLocaleString("id-ID") : "…"} href="/inventory" />
-          <StatCard icon={AlertTriangle} title="Stok Kritis" value={opsKpi ? opsKpi.lowStock.count.toLocaleString("id-ID") : "…"} href="/inventory" critical />
-          <StatCard icon={Info} title="Kirim stok bermasalah" value={opsKpi ? opsKpi.mismatch.total.toLocaleString("id-ID") : "…"} href="/inventory/mismatch" critical />
+          <StatCard icon={AlertTriangle} title="Stok Kritis" value={opsKpi ? opsKpi.lowStock.count.toLocaleString("id-ID") : "…"} href="/inventory?tab=low" critical />
           <StatCard icon={RefreshCw} title="Gagal Sinkron (7 hari)" value={opsKpi ? opsKpi.syncErrors.count7d.toLocaleString("id-ID") : "…"} onClick={() => setSyncErrorsOpen(true)} critical />
         </div>
 

@@ -92,6 +92,7 @@ export default function WarehousePage() {
             <RefreshCw size={15} />
             Muat ulang
           </button>
+          <Link className={button} href="/inventory/prepare">Bandingkan stok toko</Link>
           <Link
             href="/inventory/opname"
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
@@ -137,6 +138,26 @@ export default function WarehousePage() {
               </Link>
               .
             </p>
+          </section>
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
+            <div className="min-w-0">
+              <h2 className="font-semibold">Langkah berikutnya</h2>
+              <p className="text-sm text-muted-foreground">
+                {s.mixed ? "Periksa perbedaan warna, ukuran, dan isi paket sebelum menghitung."
+                  : s.unmapped ? "Periksa varian tanpa listing agar barang yang sama tidak dihitung dua kali."
+                  : s.missing ? "Unduh lembar Excel dan catat hasil hitung fisik setiap varian."
+                  : s.review ? "Periksa saldo yang ditandai sebelum mengonfirmasi stok."
+                  : s.mapped ? "Bandingkan saldo dengan pesanan terbuka dan angka terakhir dari setiap toko."
+                  : "Tambahkan produk dan varian gudang terlebih dahulu."}
+              </p>
+            </div>
+            {s.mixed || s.unmapped || s.missing || s.review ? (
+              <button type="button" className={button} onClick={() => {
+                setTerm("");
+                setError("");
+                setQuery({page: 1, q: "", filter: s.mixed ? "mixed" : s.unmapped ? "unmapped" : s.missing ? "missing" : "review"});
+              }}>{s.mixed ? "Periksa atribut" : s.unmapped ? "Lihat tanpa listing" : s.missing ? "Lihat belum dihitung" : "Periksa saldo"}</button>
+            ) : <Link className={button} href={s.mapped ? "/inventory/prepare" : "/products"}>{s.mapped ? "Bandingkan stok" : "Produk Master"}</Link>}
           </section>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
             {filters.slice(1).map(([id, label]) => (
@@ -188,7 +209,7 @@ export default function WarehousePage() {
           Cari
         </button>
         <select
-          className="min-h-10 rounded-lg border bg-background px-2 text-sm"
+          className="min-h-10 w-full min-w-0 rounded-lg border bg-background px-2 text-sm sm:w-auto"
           aria-label="Filter varian"
           value={query.filter}
           onChange={(e) => {
@@ -203,6 +224,10 @@ export default function WarehousePage() {
           ))}
         </select>
       </form>
+      {(query.filter !== "all" || query.q) && <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="break-all">{filters.find(([id]) => id === query.filter)?.[1]}{query.q && " · " + query.q}</span>
+        <button className={link} onClick={() => { setTerm(""); setError(""); setQuery({page: 1, q: "", filter: "all"}); }}>Hapus filter</button>
+      </div>}
       {data && s && (
         <section className="overflow-hidden rounded-xl border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -246,7 +271,7 @@ export default function WarehousePage() {
             {data.rows.map((r) => (
               <li
                 key={r.id}
-                className="grid items-center gap-3 p-4 text-sm first:border-t md:grid-cols-[minmax(0,2fr)_1fr_1fr_auto]"
+                className="grid grid-cols-1 items-center gap-3 p-4 text-sm first:border-t [overflow-wrap:anywhere] md:grid-cols-[minmax(0,2fr)_1fr_1fr_auto]"
               >
                 <div className="min-w-0 break-words">
                   <strong>{r.sku}</strong>
