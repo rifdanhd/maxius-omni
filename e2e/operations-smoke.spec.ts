@@ -38,8 +38,19 @@ test("Operasional satu gudang dengan aplikasi dan API lokal", async ({
     await test.step(name, async () => {
       const [response] = await Promise.all([
         page.waitForResponse(
-          (r) =>
-            new URL(r.url()).pathname === api && r.request().method() === "GET",
+          (r) => {
+            const url = new URL(r.url());
+            if (url.pathname !== api || r.request().method() !== "GET")
+              return false;
+            // Other dashboard widgets may read the same endpoint without table pagination.
+            if (api === "/api/orders") {
+              console.log("Order query keys", [...url.searchParams.keys()]);
+              return ["page", "pageSize", "sort", "dir"].every((key) =>
+                url.searchParams.has(key),
+              );
+            }
+            return api !== "/api/products" || url.searchParams.has("page");
+          },
           { timeout: 30000 },
         ),
         page.goto(path, { waitUntil: "domcontentloaded" }),

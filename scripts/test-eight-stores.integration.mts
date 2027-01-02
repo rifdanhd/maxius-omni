@@ -112,7 +112,37 @@ try {
     Array.from({ length: 8 }, (_, i) => "shop" + i),
   );
   assert(targets.every((t) => t.newSellable === 92));
-  console.log("PASS 8 shops, duplicates, warehouse, queued targets");
+  const { execFileSync } = await import("node:child_process");
+  await p.syncJob.updateMany({
+    where: { variantId, status: "PENDING" },
+    data: { nextRetryAt: null },
+  });
+  const stdout = execFileSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "--import",
+      "./scripts/lib/deny-marketplace-network.mts",
+      "scripts/stock-outbox-worker.mts",
+      "--once",
+    ],
+    { encoding: "utf8", timeout: 30000 },
+  );
+  const run = JSON.parse(stdout.trim().split("\n").at(-1)!);
+  assert.equal(run.processed, 8);
+  assert.equal(run.disabled, 8);
+  assert.equal(run.failed, 0);
+  assert.equal(run.succeeded, 0);
+  assert.equal(
+    await p.syncJob.count({
+      where: { variantId, status: "PENDING", newSellable: 92 },
+    }),
+    8,
+  );
+  console.log(
+    "PASS 8 shops, duplicate events, warehouse, worker held all targets",
+  );
 } finally {
   await p.$disconnect();
   db.cleanup();
