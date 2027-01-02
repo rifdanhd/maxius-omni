@@ -278,6 +278,7 @@ export default function MasterStockPage() {
           <p className="mt-1 text-sm text-muted-foreground">Cari barang, buka variannya, lalu lihat stok gudang dan hasil pembaruan di tiap toko.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/inventory/prepare" className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">Persiapan stok awal</Link>
           <Button variant="outline" disabled={busy} onClick={() => setImporting(true)}>
             <Upload className="size-4" />
             Impor
