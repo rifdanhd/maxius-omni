@@ -159,8 +159,11 @@ function buildWhere(p: ListProductsParams): Prisma.Sql {
       OR EXISTS (
         SELECT 1 FROM "ProductVariant" qv
         LEFT JOIN "ProductMapping" qm ON qm."variantId" = qv."id"
+          AND qm."accountId" IN (SELECT "id" FROM "PlatformAccount" WHERE "businessId" = ${p.businessId})
         WHERE qv."masterProductId" = mp."id"
-          AND (qv.sku ILIKE ${pat} ESCAPE '\\' OR qm."sellerSku" ILIKE ${pat} ESCAPE '\\' OR qm."channelSku" ILIKE ${pat} ESCAPE '\\')
+          AND (${Boolean(p.includeInactive)} OR qv."isArchived" = false)
+          AND (qv.name ILIKE ${pat} ESCAPE '\\' OR qm."variantAttributes" ILIKE ${pat} ESCAPE '\\'
+            OR qv.sku ILIKE ${pat} ESCAPE '\\' OR qm."sellerSku" ILIKE ${pat} ESCAPE '\\' OR qm."channelSku" ILIKE ${pat} ESCAPE '\\')
       )
     )`);
   }
@@ -286,10 +289,12 @@ export async function listProducts(
                 name: true,
                 price: true,
                 productMapping: {
+                  where: { account: { businessId: params.businessId } },
                   select: {
                     id: true,
                     channelSku: true,
                     sellerSku: true,
+                    variantAttributes: true,
                     imageUrl: true,
                     account: { select: { id: true, platform: true, label: true } },
                   },
@@ -316,26 +321,6 @@ export async function listProducts(
           },
         });
 
-  // Atribut varian marketplace (mis. "Biru, 10 Buah") diambil dari payload
-  // mentah agar varian yang foto & SKU-nya sama tetap bisa dibedakan. Query
-  // terpisah supaya payload mentah tidak ikut terkirim ke klien.
-  const variantIds = products.flatMap((product) => product.productVariant.map((variant) => variant.id));
-  const attributeRows = variantIds.length > 0
-    ? await prisma.productMapping.findMany({
-      where: { variantId: { in: variantIds }, variantAttributes: { not: null } },
-      select: { variantId: true, variantAttributes: true },
-    })
-    : [];
-  const attributesByVariant = new Map<string, string[]>();
-  for (const row of attributeRows) {
-    if (!row.variantId) continue;
-    const label = row.variantAttributes;
-    if (!label) continue;
-    const labels = attributesByVariant.get(row.variantId) ?? [];
-    if (!labels.includes(label)) labels.push(label);
-    attributesByVariant.set(row.variantId, labels);
-  }
-
   const byId = new Map(products.map((product) => [product.id, product]));
   const ordered = ids
     .map((id) => byId.get(id))
@@ -350,7 +335,7 @@ export async function listProducts(
         // gambar master tetap dikirim terpisah untuk fallback di UI.
         imageUrl: productMapping.find((mapping) => mapping.imageUrl)?.imageUrl ?? null,
         masterImageUrl: product.imageUrl ?? null,
-        attributes: attributesByVariant.get(variant.id) ?? [],
+        attributes: [...new Set(productMapping.flatMap(m => m.variantAttributes?.trim() ? [m.variantAttributes.trim()] : []))],
         mappings: productMapping,
       })),
       bundleItems: bundleItem,
