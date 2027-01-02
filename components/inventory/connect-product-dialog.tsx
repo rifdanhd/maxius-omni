@@ -207,22 +207,46 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
     ?? listings.find((row) => row.account?.id === id)?.account?.label
     ?? "Toko tidak diketahui", [stores, listings]);
 
-  const chosen = useMemo(() => listings.filter((row) => selectedIds.includes(row.id)), [listings, selectedIds]);
-  const primary = chosen[0] ?? initialListing;
+  const [limit, setLimit] = useState(30);
+  const chosen = useMemo(() => {
+    const byId = new Map(listings.map(row => [row.id, row]));
+    if (initialListing?.isOrphan) byId.set(initialListing.id, initialListing);
+    return selectedIds.flatMap(id => {
+      const item = byId.get(id);
+      return item ? [item] : [];
+    });
+  }, [initialListing, listings, selectedIds]);
+  const primary = chosen[0];
   const primaryAttrs = useMemo(() => parseAttributes(primary?.attributes, primary?.platformTitle), [primary]);
-
-  const groupCandidates = useMemo(() => {
-    if (!primary) return [];
-    const key = primary.sellerSku?.trim().toUpperCase();
-    return listings.filter((row) => row.id !== primary.id && (
-      key ? row.sellerSku?.trim().toUpperCase() === key : row.account?.id === primary.account?.id
-    )).slice(0, 50);
-  }, [listings, primary]);
-  const visibleGroup = useMemo(() => groupCandidates.filter((row) => {
-    if (listingStore !== "all" && row.account?.id !== listingStore) return false;
+  const matches = useMemo(() => {
     const q = listingQuery.trim().toLowerCase();
-    return !q || [row.channelSku, row.sellerSku, row.platformTitle, row.attributes, row.account?.label].some((value) => value?.toLowerCase().includes(q));
-  }), [groupCandidates, listingQuery, listingStore]);
+    const key = primary?.sellerSku?.trim().toUpperCase();
+    return listings.filter(row => {
+      if (!row.account || row.id === primary?.id) return false;
+      if (listingStore !== "all" && row.account.id !== listingStore) return false;
+      if (q) return [row.channelSku, row.sellerSku, row.platformTitle, row.attributes, row.account.label, row.variant?.sku]
+        .some(value => value?.toLowerCase().includes(q));
+      if (listingStore !== "all") return true;
+      return primary ? Boolean(key && row.sellerSku?.trim().toUpperCase() === key) : !row.variant;
+    });
+  }, [listings, primary, listingQuery, listingStore]);
+  const visibleGroup = matches.slice(0, limit);
+  function changeSelection(ids: string[]) {
+    setSelectedIds(ids);
+    setTargetId("");
+    setAcknowledge(false);
+    setError(null);
+    if (ids[0] !== selectedIds[0]) {
+      setListingQuery("");
+      setListingStore("all");
+      setLimit(30);
+      setCreateNew(false);
+      setNewStock("0");
+      setNewSku("");
+      setNewName("");
+      setVariantQuery("");
+    }
+  }
 
   const ranked = useMemo(() => {
     if (!primary) return [];
@@ -234,7 +258,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
         + (primaryAttrs.pack && attrs.pack === primaryAttrs.pack ? 2 : 0)
         + (variant.masterProduct.name.toLowerCase().includes((primary.platformTitle ?? "").split(" ")[0]?.toLowerCase() ?? "") ? 1 : 0);
       return { variant, attrs, conflicts, score };
-    }).sort((a, b) => Number(a.conflicts.length === 0) - Number(b.conflicts.length === 0) || b.score - a.score);
+    }).sort((a, b) => Number(b.conflicts.length === 0) - Number(a.conflicts.length === 0) || b.score - a.score);
   }, [variants, listings, primary, chosen, primaryAttrs]);
 
   const recommended = ranked.filter((item) => item.conflicts.length === 0 && item.score >= 2).slice(0, 4);
@@ -341,27 +365,33 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                     <p className="text-xs text-muted-foreground">SKU pusat saat ini: {primary.variant ? <strong className="font-mono text-foreground">{primary.variant.sku}</strong> : <span className="text-warning">Belum terhubung</span>}</p>
                   </div>
                 </section>
-              ) : <div className="rounded-xl border border-border p-8 text-center text-sm text-muted-foreground">Pilih produk terlebih dahulu dari daftar.</div>}
+              ) : null}
+              {chosen.length > 0 && <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => changeSelection([])}>Pilih ulang produk</Button>
+                {chosen.slice(1).map(item => <button type="button" key={item.id} className="rounded-lg border px-2 py-1 text-xs" onClick={() => changeSelection(selectedIds.filter(id => id !== item.id))}>
+                  Hapus pilihan · {item.account?.label} · {item.channelSku} ×
+                </button>)}
+              </div>}
 
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-semibold">Listing terkait dari toko lain</h4>
-                    <p className="text-xs text-muted-foreground">Centang listing yang merupakan barang fisik sama agar mengacu pada satu stok pusat.</p>
+                    <h4 className="text-sm font-semibold">{primary ? "Tambahkan listing lain bila perlu" : "Pilih satu produk toko"}</h4>
+                    <p className="text-xs text-muted-foreground">{primary ? "Cari juga SKU yang berbeda. Centang hanya barang dengan warna, ukuran dan isi paket yang sama." : "Daftar awal memuat produk yang belum terhubung. Cari nama atau kode untuk melihat semua produk."}</p>
                   </div>
                   <div className="flex w-full gap-2 sm:w-auto">
                     <div className="relative flex-1 sm:w-56">
                       <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                      <input value={listingQuery} onChange={(e) => setListingQuery(e.target.value)} placeholder="Cari SKU / toko" aria-label="Cari listing terkait" className="h-9 w-full rounded-lg border border-input bg-background ps-8 pe-3 text-xs" />
+                      <input value={listingQuery} onChange={(e) => { setListingQuery(e.target.value); setLimit(30); }} placeholder="Cari produk, SKU, warna" aria-label={primary ? "Cari listing terkait" : "Cari produk marketplace"} className="h-9 w-full rounded-lg border border-input bg-background ps-8 pe-3 text-xs" />
                     </div>
-                    <select value={listingStore} onChange={(e) => setListingStore(e.target.value)} aria-label="Filter toko listing" className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                    <select value={listingStore} onChange={(e) => { setListingStore(e.target.value); setLimit(30); }} aria-label="Filter toko listing" className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
                       <option value="all">Semua toko</option>
-                      {stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
+                      {stores.map((store) => <option key={store.id} value={store.id}>{store.name} · {store.platform === "TIKTOK_SHOP" ? "TikTok Shop" : store.platform}</option>)}
                     </select>
                   </div>
                 </div>
                 {visibleGroup.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">Tidak ada listing lain yang cocok. Tetap lanjut untuk menghubungkan produk ini saja.</p>
+                  <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">{primary ? "Tidak ada hasil lain. Cari dengan kode toko atau lanjutkan dengan pilihan sekarang." : "Tidak ada produk yang cocok. Ubah pencarian atau pilih toko lain."}</p>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {visibleGroup.map((row) => {
@@ -369,12 +399,12 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                       const attrs = parseAttributes(row.attributes, row.platformTitle);
                       return (
                         <label key={row.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${checked ? "border-primary bg-primary/5" : "border-border hover:bg-muted/30"}`}>
-                          <input type="checkbox" checked={checked} onChange={(e) => setSelectedIds((ids) => e.target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id))} className="mt-1 size-4 shrink-0 accent-primary" />
+                          <input type="checkbox" checked={checked} onChange={(e) => changeSelection(e.target.checked ? [...selectedIds, row.id] : selectedIds.filter(id => id !== row.id))} className="mt-1 size-4 shrink-0 accent-primary" />
                           <Photo src={row.imageUrl} alt={row.platformTitle || row.channelSku} size={44} />
                           <div className="min-w-0 flex-1 space-y-1">
-                            <p className="text-xs font-semibold text-muted-foreground">{storeName(row.account?.id)}</p>
+                            <p className="text-xs font-semibold text-muted-foreground">{storeName(row.account?.id)} · {row.account?.platform === "TIKTOK_SHOP" ? "TikTok Shop" : row.account?.platform}</p>
                             <p className="truncate text-sm font-medium text-foreground">{row.platformTitle || row.channelSku}</p>
-                            <p className="font-mono text-[11px] text-muted-foreground">{row.sellerSku || row.channelSku} · {row.variant?.sku ?? "belum terhubung"}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground">{row.attributes} · {row.sellerSku || row.channelSku} · {row.variant?.sku ?? "belum terhubung"}</p>
                             <AttributeChips attributes={attrs} />
                           </div>
                         </label>
@@ -382,6 +412,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                     })}
                   </div>
                 )}
+                {matches.length > limit && <Button type="button" variant="outline" onClick={() => setLimit(n => n + 30)}>Lihat lainnya ({limit} dari {matches.length})</Button>}
               </section>
             </>
           )}
