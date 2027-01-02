@@ -15,7 +15,7 @@ export async function findMasterSku(tx: Prisma.TransactionClient, businessId: st
   if (key?.variantId === null) {
     const shared = await tx.productVariant.findMany({ where: { isArchived: false, masterProduct: { businessId },
       productMapping: { some: { sellerSku, account: { businessId } } } }, select: { id: true }, take: 100 });
-    if (shared.length > 1) return { variantId: null, ambiguous: true, candidates: shared.map(row => row.id) };
+    return { variantId: null, ambiguous: true, candidates: shared.map(row => row.id) };
   }
   // If key exists and variant is valid, return it regardless of archived status
   if (key?.variant && key.variant.masterProduct.businessId === businessId) {
@@ -26,6 +26,9 @@ export async function findMasterSku(tx: Prisma.TransactionClient, businessId: st
     }
     return { variantId: key.variant.id, ambiguous: false, candidates: [key.variant.id] };
   }
+  const shared = await tx.productVariant.findMany({ where: { isArchived: false, masterProduct: { businessId },
+    productMapping: { some: { sellerSku, account: { businessId } } } }, select: { id: true }, take: 100 });
+  if (shared.length > 1) return { variantId: null, ambiguous: true, candidates: shared.map(row => row.id) };
   
   // Search for active (non-archived) variants first
   const candidates = await tx.productVariant.findMany({
@@ -44,15 +47,15 @@ export async function findMasterSku(tx: Prisma.TransactionClient, businessId: st
     where: { sku: sellerSku, isArchived: true, masterProduct: { businessId } }, select: { id: true }, take: 20,
   });
   
-  // If exactly one archived variant exists, resurrect it
-  if (archivedCandidates.length === 1) {
+  // Archived SKUs may be revived only when no active variant or seller-SKU mapping exists.
+  if (archivedCandidates.length === 1 && shared.length === 0) {
     await tx.productVariant.update({ where: { id: archivedCandidates[0].id }, data: { isArchived: false } });
     await tx.masterSkuKey.upsert({ where: { businessId_sellerSku: { businessId, sellerSku } },
       create: { businessId, sellerSku, variantId: archivedCandidates[0].id }, update: { variantId: archivedCandidates[0].id } });
     return { variantId: archivedCandidates[0].id, ambiguous: false, candidates: [archivedCandidates[0].id] };
   }
   
-  return { variantId: null, ambiguous: candidates.length > 1 || (key?.variantId === null && candidates.length > 0) || archivedCandidates.length > 0, candidates: candidates.map((candidate) => candidate.id) };
+  return { variantId: null, ambiguous: candidates.length > 1 || shared.length > 0 || archivedCandidates.length > 0, candidates: candidates.map((candidate) => candidate.id) };
 }
 
 export async function queueSkuReview(tx: Prisma.TransactionClient, input: {
