@@ -10,7 +10,7 @@ const sections: { title: string; links: [string, string, LucideIcon][] }[] = [
     ["/products/marketplace/shopee", "Shopee", Store], ["/products/marketplace/tiktok", "TikTok Shop", Store],
   ] },
   { title: "Inventori", links: [
-    ["/inventory", "Stok varian", Warehouse], ["/inventory/mismatch", "Pengiriman stok", Truck],
+    ["/wms/warehouse", "Gudang Utama", Warehouse], ["/inventory", "Stok varian", Boxes], ["/inventory/mismatch", "Pengiriman stok", Truck],
     ["/inventory/opname", "Hitung stok", ClipboardList], ["/inventory/history", "Riwayat", History],
     ["/inventory/settings", "Pengaturan", Settings2],
   ] },

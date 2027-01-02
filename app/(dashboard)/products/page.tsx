@@ -486,7 +486,7 @@ export default function MasterProductsPage() {
               <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">Data produk utama</span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-              Kelola produk, SKU dan hubungan toko. Untuk mengatur jumlah stok, buka <a className="font-semibold underline" href="/inventory">Stok Varian</a>.
+              Gunakan satu SKU pusat untuk setiap kombinasi warna, ukuran, dan isi paket. Periksa hasil hitung di <a className="font-semibold underline" href="/wms/warehouse">Gudang Utama</a> dan kelola saldo di <a className="font-semibold underline" href="/inventory">Stok Varian</a>.
             </p>
           </div>
 
@@ -1659,4 +1659,3 @@ function BundleModal({
     </div>
   );
 }
-

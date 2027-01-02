@@ -1,3 +1,4 @@
+import { warehouseVariants } from "./warehouse-readiness.service";
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_BUSINESS_ID } from "@/lib/services/business-scope.service";
 import { getStockReviews } from "@/lib/services/stock-review.service";
@@ -220,23 +221,7 @@ async function assertBaselineReady(businessId: string): Promise<void> {
       }))
     );
   }
-  const rows = await prisma.$queryRaw<Array<{ sku: string; name: string; initialized: boolean }>>`
-    SELECT pv."sku" AS sku, mp."name" AS name,
-      BOOL_OR(EXISTS (
-        SELECT 1 FROM "StockLedger" sl
-        WHERE sl."variantId" = pv."id" AND sl."reason" IN ('INITIAL_STOCK', 'STOCK_OPNAME')
-      ) OR EXISTS (
-        SELECT 1 FROM "StockOpnameItem" oi JOIN "StockOpname" o ON o.id = oi."opnameId"
-        WHERE oi."variantId" = pv.id AND oi."countedStock" IS NOT NULL
-          AND o.status = 'COMPLETED' AND o."finalizedAt" IS NOT NULL AND o."cancelledAt" IS NULL
-      )) AS initialized
-    FROM "ProductMapping" pm
-    JOIN "ProductVariant" pv ON pv."id" = pm."variantId"
-    JOIN "MasterProduct" mp ON mp."id" = pv."masterProductId"
-    WHERE mp."businessId" = ${businessId} AND mp."isActive" = true AND pv."isArchived" = false
-    GROUP BY pv."id", pv."sku", mp."name"
-    ORDER BY pv."sku"
-  `;
+  const rows = (await warehouseVariants(businessId)).filter(row => row.listings > 0);
   const mapped = rows.length;
   if (mapped === 0) {
     throw new BaselineGateError(
@@ -244,7 +229,7 @@ async function assertBaselineReady(businessId: string): Promise<void> {
       []
     );
   }
-  const missing = rows.filter((row) => !row.initialized);
+  const missing = rows.filter((row) => !row.countedAt);
   if (missing.length) {
     throw new BaselineGateError(
       `Baseline belum lengkap: ${mapped - missing.length} dari ${mapped} varian yang sudah ter-mapping memiliki stok awal.`,
@@ -252,7 +237,7 @@ async function assertBaselineReady(businessId: string): Promise<void> {
         sku: row.sku,
         name: row.name,
         stock: null,
-        issue: "Belum ada catatan stok awal (INITIAL_STOCK)",
+        issue: "Belum ada stok awal atau opname selesai",
       }))
     );
   }

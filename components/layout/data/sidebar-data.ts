@@ -72,6 +72,7 @@ export const sidebarData: SidebarData = {
     {
       title: 'Stok & Inventori',
       items: [
+        { title: 'Gudang Utama', url: '/wms/warehouse', icon: Warehouse },
         {
           title: 'Inventori',
           icon: Boxes,
@@ -91,7 +92,6 @@ export const sidebarData: SidebarData = {
           items: [
             { title: 'Inbound', url: '/wms/inbound', icon: ArrowDownToLine },
             { title: 'Outbound', url: '/wms/outbound', icon: ArrowUpToLine },
-            { title: 'Gudang', url: '/wms/warehouse', icon: Warehouse },
             { title: 'Kelola Rak', url: '/wms/racks', icon: Grid2x2 },
           ],
         },
