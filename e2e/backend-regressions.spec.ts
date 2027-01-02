@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const scripts = [
   'test-product-connect.integration.mts',
+  'test-eight-stores.integration.mts',
   'test-warehouse-readiness.integration.mts',
   'test-stock-readback.integration.mts',
   'test-inventory-recovery.integration.mts',
