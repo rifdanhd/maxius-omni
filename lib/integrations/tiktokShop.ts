@@ -1300,14 +1300,13 @@ export async function searchTikTokInventory(
     for (const row of rows) {
       for (const sku of row.skus ?? []) {
         if (!sku.id || !row.product_id) continue;
-        const warehouseQuantity = (sku.warehouse_inventory ?? []).reduce(
-          (sum, warehouse) => sum + (Number.isInteger(warehouse.available_quantity) ? warehouse.available_quantity! : 0),
-          0,
-        );
-        const availableQuantity = Number.isInteger(sku.total_available_quantity)
-          ? sku.total_available_quantity!
-          : warehouseQuantity;
-        if (availableQuantity < 0) throw new Error(`[TikTok] Available inventory negatif untuk SKU ${sku.id}.`);
+        const warehouses = sku.warehouse_inventory ?? [];
+        const complete = warehouses.length > 0 && warehouses.every(w =>
+          Number.isSafeInteger(w.available_quantity) && w.available_quantity! >= 0);
+        const availableQuantity = sku.total_available_quantity ??
+          (complete ? warehouses.reduce((sum, w) => sum + w.available_quantity!, 0) : null);
+        if (availableQuantity === null || !Number.isSafeInteger(availableQuantity) || availableQuantity < 0)
+          throw new Error("Jumlah tersedia TikTok belum dapat diverifikasi.");
         snapshots.push({
           productId: row.product_id,
           skuId: sku.id,

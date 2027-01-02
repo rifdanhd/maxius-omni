@@ -87,6 +87,7 @@ type OpsKpi = {
       severity: "low" | "out";
     }>;
   };
+  readback?: { matched: number; different: number; unreadable: number; pending: number };
   mismatch: { total: number; failed: number; pendingRetry: number };
   syncErrors: { count7d: number; byKind: Array<{ kind: string; count: number }> };
   storeHealth: Array<{
@@ -451,11 +452,35 @@ export default function DashboardPage() {
       {/* ───────── Kesehatan operasional ───────── */}
       <Panel title="Kesehatan Operasional" subtitle="Seluruh toko · stok gudang terkini; error sinkronisasi 7 hari terakhir. Tidak mengikuti filter performa penjualan.">
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-          <StatCard icon={Boxes} title="Stok Central (Siap Jual)" value={opsKpi ? opsKpi.centralStock.totalSellable.toLocaleString("id-ID") : "…"} href="/inventory" />
+          <StatCard icon={Boxes} title="Stok pusat siap jual" value={opsKpi ? opsKpi.centralStock.totalSellable.toLocaleString("id-ID") : "…"} href="/inventory" />
           <StatCard icon={AlertTriangle} title="Stok Kritis" value={opsKpi ? opsKpi.lowStock.count.toLocaleString("id-ID") : "…"} href="/inventory" critical />
-          <StatCard icon={Info} title="Stok Mismatch" value={opsKpi ? opsKpi.mismatch.total.toLocaleString("id-ID") : "…"} href="/inventory/mismatch" critical />
+          <StatCard icon={Info} title="Kirim stok bermasalah" value={opsKpi ? opsKpi.mismatch.total.toLocaleString("id-ID") : "…"} href="/inventory/mismatch" critical />
           <StatCard icon={RefreshCw} title="Gagal Sinkron (7 hari)" value={opsKpi ? opsKpi.syncErrors.count7d.toLocaleString("id-ID") : "…"} onClick={() => setSyncErrorsOpen(true)} critical />
         </div>
+
+        {opsKpi?.readback && (
+          <section className="mt-5 rounded-xl border border-border p-4">
+            <h3 className="text-sm font-semibold">Verifikasi stok setelah pengiriman · 24 jam terakhir</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Hanya listing yang masuk pemeriksaan. Jumlah dibandingkan dengan target yang dikirim ke tiap toko.
+            </p>
+            {Object.values(opsKpi.readback).some(n => n > 0) ? (
+              <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                {([
+                  ["Sesuai", opsKpi.readback.matched],
+                  ["Berbeda", opsKpi.readback.different],
+                  ["Menunggu", opsKpi.readback.pending],
+                  ["Tidak terbaca", opsKpi.readback.unreadable],
+                ] as const).map(([label, n]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="text-lg font-semibold tabular-nums">{n.toLocaleString("id-ID")}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : <p className="mt-3 text-sm">Belum ada pemeriksaan stok dalam 24 jam terakhir.</p>}
+          </section>
+        )}
 
         {opsKpi && opsKpi.storeHealth.length > 0 && (
           <div className="mt-6">
@@ -468,7 +493,7 @@ export default function DashboardPage() {
                     <th className="px-3 py-3 font-semibold">Platform</th>
                     <th className="px-3 py-3 text-center font-semibold">Token</th>
                     <th className="px-3 py-3 text-center font-semibold">Error 7d</th>
-                    <th className="px-3 py-3 text-center font-semibold">Mismatch</th>
+                    <th className="px-3 py-3 text-center font-semibold">Kendala kirim stok</th>
                     <th className="px-3 py-3 text-center font-semibold">SKU Belum Mapping</th>
                     <th className="px-4 py-3 font-semibold">Aktivitas Terakhir</th>
                   </tr>

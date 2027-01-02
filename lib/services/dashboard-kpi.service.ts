@@ -56,6 +56,7 @@ export type DashboardKpi = {
   centralStock: { variantCount: number; totalUnits: number; totalSellable: number };
   lowStock: { count: number; top: KpiLowStockRow[] };
   mismatch: { total: number; failed: number; pendingRetry: number };
+  readback: { matched: number; different: number; unreadable: number; pending: number };
   syncErrors: { count7d: number; byKind: Array<{ kind: string; count: number }> };
   storeHealth: KpiStoreHealth[];
 };
@@ -66,7 +67,7 @@ const num = (v: unknown): number =>
 export async function getDashboardKpi(businessId: string): Promise<DashboardKpi> {
   const since = new Date(Date.now() - KPI_WINDOW_DAYS * 86_400_000);
 
-  const [central, lowCount, lowTop, mismatch, syncErrGroups, accounts] = await Promise.all([
+  const [central, lowCount, lowTop, mismatch, syncErrGroups, accounts, checks] = await Promise.all([
     prisma.$queryRaw<Array<{ c: bigint; units: bigint | null; sellable: bigint | null }>>`
       SELECT COUNT(*) AS c,
              COALESCE(SUM(pv.stock), 0) AS units,
@@ -110,6 +111,16 @@ export async function getDashboardKpi(businessId: string): Promise<DashboardKpi>
       select: { id: true, label: true, platform: true, accessToken: true, shopCipher: true },
       orderBy: { label: "asc" },
     }),
+    prisma.$queryRaw<Array<{ status: string; n: bigint }>>`
+      SELECT s.status, COUNT(*) AS n FROM "ProductMapping" m
+      JOIN "PlatformAccount" a ON a.id = m."accountId"
+      JOIN "SyncLog" s ON s.id = 'stock-readback:' || m.id AND s."accountId" = a.id
+      WHERE a."businessId" = ${businessId} AND m."variantId" IS NOT NULL
+        AND m."lastStockPushStatus" = 'SUCCESS' AND s.kind = 'stock_readback'
+        AND s."createdAt" >= ${new Date(Date.now() - 86400000)}
+        AND s."createdAt" >= m."lastStockPushAt" AND s."createdAt" >= m."updatedAt"
+      GROUP BY s.status
+    `,
   ]);
 
   // Group by store, so adding a store does not add another six queries.
@@ -159,6 +170,13 @@ export async function getDashboardKpi(businessId: string): Promise<DashboardKpi>
       }),
     },
     mismatch,
+    readback: {
+      matched: num(checks.find(r => r.status === "matched")?.n),
+      different: num(checks.find(r => r.status === "different")?.n),
+      unreadable: num(checks.find(r => r.status === "unreadable")?.n),
+      pending: checks.filter(r => ["pending", "retry1", "retry2", "checking"].includes(r.status))
+        .reduce((total, r) => total + num(r.n), 0),
+    },
     syncErrors: {
       count7d: byKind.reduce((s, g) => s + g.count, 0),
       byKind,

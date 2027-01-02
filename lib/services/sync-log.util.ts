@@ -24,25 +24,40 @@ export async function logStockPush(
   try {
     message = safeStockPushMessage(message);
     errorMessage = errorMessage ? safeStockPushMessage(errorMessage) : undefined;
-    if (!["dry_run", "skipped_disabled"].includes(status)) await prisma.productMapping.updateMany({
-      where: { accountId, channelSku },
-      data: {
-        lastStockPushStatus: status === "success" ? "SUCCESS" : status === "deferred" ? "PENDING" : "FAILED",
-        lastStockPushError: status === "success" || status === "deferred" ? null : errorMessage ?? message,
-        ...(!["deferred", "skipped"].includes(status) ? { lastStockPushAt: new Date() } : {}),
-        // Only a marketplace read can advance platformStock and lastSyncedAt.
-      },
-    });
-    await prisma.syncLog.create({
-      data: {
-        direction: "out",
-        kind: "stock_push",
-        status,
-        message,
-        errorMessage,
-        payload: JSON.stringify({ channelSku, newStock }),
-        accountId,
-      },
+    await prisma.$transaction(async tx => {
+      const sentAt = new Date();
+      if (!["dry_run", "skipped_disabled"].includes(status)) await tx.productMapping.updateMany({
+        where: { accountId, channelSku },
+        data: {
+          lastStockPushStatus: status === "success" ? "SUCCESS" : status === "deferred" ? "PENDING" : "FAILED",
+          lastStockPushError: status === "success" || status === "deferred" ? null : errorMessage ?? message,
+          ...(!["deferred", "skipped"].includes(status) ? { lastStockPushAt: sentAt } : {}),
+          // Only a marketplace read can advance platformStock and lastSyncedAt.
+        },
+      });
+      await tx.syncLog.create({
+        data: {
+          direction: "out",
+          kind: "stock_push",
+          status,
+          message,
+          errorMessage,
+          payload: JSON.stringify({ channelSku, newStock }),
+          accountId,
+        },
+      });
+      if (status !== "success") return;
+      const mapping = await tx.productMapping.findUnique({
+        where: { accountId_channelSku: { accountId, channelSku } },
+        select: { id: true, variantId: true, platformProductId: true, platformSkuId: true },
+      });
+      if (!mapping?.variantId) return;
+      const id = "stock-readback:" + mapping.id;
+      const task = { accountId, direction: "in", kind: "stock_readback", status: "pending",
+        createdAt: sentAt, handledAt: null, handledBy: null, message: "Menunggu pembacaan stok marketplace",
+        payload: JSON.stringify({ channelSku, expected: newStock, sentAt: sentAt.getTime(), attempt: 0,
+          variantId: mapping.variantId, product: mapping.platformProductId, sku: mapping.platformSkuId }) };
+      await tx.syncLog.upsert({ where: { id }, create: { id, ...task }, update: task });
     });
   } catch (e) {
     // Logging tidak boleh merusak push itu sendiri.

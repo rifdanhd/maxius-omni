@@ -43,6 +43,7 @@ export async function registerNodeInstrumentation() {
   if (retryAllowed && !g.__maxiusSyncRetryTimer) {
     const { processDueSyncJobs } = await import("./lib/services/sync-job.service");
     const { drainStockOutbox } = await import("./lib/services/stock-outbox.service");
+    const { verifyStockPushes } = await import("./lib/services/stock-readback.service");
     g.__maxiusSyncRetryTimer = unref(
       setInterval(() => {
         void drainStockOutbox().then(() => processDueSyncJobs())
@@ -56,6 +57,7 @@ export async function registerNodeInstrumentation() {
               );
             }
           })
+          .then(() => verifyStockPushes())
           .catch((e) => console.error("[SyncRetry] tick gagal:", e instanceof Error ? e.message : e));
       }, TICK_MS)
     );
