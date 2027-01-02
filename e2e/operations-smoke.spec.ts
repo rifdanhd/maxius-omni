@@ -17,6 +17,13 @@ test("Operasional satu gudang dengan aplikasi dan API lokal", async ({
   page.on("pageerror", (error) => errors.push(error.name));
   page.on("response", (response) => {
     const url = new URL(response.url());
+    if (url.pathname === "/api/orders")
+      console.log(
+        "Order table",
+        url.searchParams.get("pageSize"),
+        url.searchParams.get("sort"),
+        url.searchParams.get("status"),
+      );
     if (url.origin === origin.origin && response.status() >= 500)
       errors.push(url.pathname);
   });
@@ -35,45 +42,70 @@ test("Operasional satu gudang dengan aplikasi dan API lokal", async ({
     ["/settings/accounts", "Akun Marketplace", "/api/stores"],
   ] as const;
   for (const [path, name, api] of routes) {
-    await test.step(name, async () => {
-      const [response] = await Promise.all([
-        page.waitForResponse(
-          (r) => {
-            const url = new URL(r.url());
-            if (url.pathname !== api || r.request().method() !== "GET")
-              return false;
-            // Other dashboard widgets may read the same endpoint without table pagination.
-            if (api === "/api/orders") {
-              console.log("Order query keys", [...url.searchParams.keys()]);
-              return ["page", "pageSize", "sort", "dir"].every((key) =>
-                url.searchParams.has(key),
-              );
-            }
-            return api !== "/api/products" || url.searchParams.has("page");
-          },
-          { timeout: 30000 },
-        ),
-        page.goto(path, { waitUntil: "domcontentloaded" }),
-      ]);
-      expect(response.status(), api).toBe(200);
-      expect(response.headers()["content-type"]).toContain("application/json");
-      await expect(
-        page.getByRole("heading", { name, exact: true }).first(),
-      ).toBeVisible();
-      if (api === "/api/orders") {
+    await test
+      .step(name, async () => {
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (r) => {
+              const url = new URL(r.url());
+              if (url.pathname !== api || r.request().method() !== "GET")
+                return false;
+              // Match the table request for the linked queue, even if other order reads finish first.
+              if (api === "/api/orders") {
+                return url.searchParams.get("status") === "AWAITING_SHIPMENT";
+              }
+              return api !== "/api/products" || url.searchParams.has("page");
+            },
+            { timeout: 30000 },
+          ),
+          page.goto(path, { waitUntil: "domcontentloaded" }),
+        ]);
+        expect(response.status(), api).toBe(200);
+        expect(response.headers()["content-type"]).toContain(
+          "application/json",
+        );
         await expect(
-          page.getByText("Urutan batas kirim terdekat aktif"),
+          page.getByRole("heading", { name, exact: true }).first(),
         ).toBeVisible();
-        const query = new URL(response.url()).searchParams;
-        expect(query.get("status")).toBe("AWAITING_SHIPMENT");
-        expect(query.get("sort")).toBe("shippingDueTime");
-      }
-      if (api === "/api/stores")
-        await expect(
-          page.getByRole("searchbox", { name: "Cari toko atau marketplace" }),
-        ).toBeVisible();
-      console.log("OK", path, api);
-    });
+        if (api === "/api/orders") {
+          await expect(
+            page.getByText("Urutan batas kirim terdekat aktif"),
+          ).toBeVisible();
+          const query = new URL(response.url()).searchParams;
+          expect(query.get("status")).toBe("AWAITING_SHIPMENT");
+          expect(query.get("sort")).toBe("shippingDueTime");
+          expect(query.get("dir")).toBe("asc");
+          const queues = page.getByRole("navigation", {
+            name: "Antrean pengiriman",
+          });
+          await expect(
+            queues.getByRole("button", { name: /Perlu diproses/ }),
+          ).toHaveAttribute("aria-pressed", "true");
+          const [pickup] = await Promise.all([
+            page.waitForResponse(
+              (r) => {
+                const u = new URL(r.url());
+                return (
+                  u.pathname === api &&
+                  u.searchParams.get("status") === "AWAITING_COLLECTION"
+                );
+              },
+              { timeout: 15000 },
+            ),
+            queues.getByRole("button", { name: /Menunggu kurir/ }).click(),
+          ]);
+          expect(pickup.status()).toBe(200);
+        }
+        if (api === "/api/stores")
+          await expect(
+            page.getByRole("searchbox", { name: "Cari toko atau marketplace" }),
+          ).toBeVisible();
+        console.log("OK", path, api);
+      })
+      .catch((error) => {
+        console.error(name, String(error).slice(0, 500));
+        errors.push(path);
+      });
   }
   expect(errors).toEqual([]);
 });
