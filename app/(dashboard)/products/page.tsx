@@ -1125,7 +1125,7 @@ export default function MasterProductsPage() {
                                             <span className="min-w-0">
                                               <span className="block truncate">{v.name?.trim() || v.sku}</span>
                                               {attributes.length > 0 && (
-                                                <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground" title={attributes.join(" · ")}>
+                                                <span className="mt-1 block max-w-xs whitespace-normal text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]" title={attributes.join(" · ")}>
                                                   Atribut: {attributes.slice(0, 3).join(" · ")}{attributes.length > 3 ? ` +${attributes.length - 3}` : ""}
                                                 </span>
                                               )}
@@ -1157,12 +1157,12 @@ export default function MasterProductsPage() {
                                           </a>
                                           {v.mappings.length > 0 && (
                                             <details className="mt-1 max-w-sm whitespace-normal text-xs">
-                                              <summary className="cursor-pointer font-medium text-primary">
-                                                Rincian {new Set(v.mappings.map(m => m.account?.id).filter(Boolean)).size} toko
+                                              <summary className="cursor-pointer py-2 font-medium text-primary">
+                                                Lihat {new Set(v.mappings.map(m => m.account?.id).filter(Boolean)).size} toko
                                                 {(v.attributes?.length ?? 0) > 1 && " · Cek perbedaan atribut"}
                                               </summary>
                                               {v.mappings.map(m => (
-                                                <div key={m.id} className="mt-2 break-words border-t pt-2">
+                                                <div key={m.id} className="mt-2 border-t pt-2 [overflow-wrap:anywhere]">
                                                   <strong>{m.account?.label} · {m.account?.platform === "TIKTOK_SHOP" ? "TikTok Shop" : m.account?.platform}</strong>
                                                   <p>{m.variantAttributes || "Atribut belum tersedia"}</p>
                                                   <p className="break-all">SKU penjual {m.sellerSku || "belum tersedia"} · ID {m.channelSku}</p>

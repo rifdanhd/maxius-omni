@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -138,11 +138,11 @@ function Stepper({ step }: { step: 1 | 2 | 3 }) {
         const current = step === index + 1;
         const done = step > index + 1;
         return (
-          <li key={label} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${current ? "border-primary bg-primary/5 font-semibold text-foreground" : done ? "border-border bg-muted/40 text-foreground" : "border-border text-muted-foreground"}`}>
-            <span className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${current ? "bg-primary text-primary-foreground" : done ? "bg-success text-success-foreground" : "bg-muted text-muted-foreground"}`}>
+          <li key={label} aria-current={current ? "step" : undefined} className={`${current ? "flex" : "hidden sm:flex"} items-center gap-2 rounded-lg border px-3 py-2 text-xs ${current ? "border-primary bg-primary/5 font-semibold text-foreground" : done ? "border-border bg-muted/40 text-foreground" : "border-border text-muted-foreground"}`}>
+            <span className={`hidden size-5 shrink-0 items-center sm:flex justify-center rounded-full text-[11px] font-bold ${current ? "bg-primary text-primary-foreground" : done ? "bg-success text-success-foreground" : "bg-muted text-muted-foreground"}`}>
               {done ? <Check size={12} /> : index + 1}
             </span>
-            <span className="truncate">{label}</span>
+            <span className="min-w-0"><span className="sm:hidden">Langkah {step}/3 · </span>{label}</span>
           </li>
         );
       })}
@@ -203,6 +203,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
     ?? "Toko tidak diketahui", [stores, listings]);
 
   const [limit, setLimit] = useState(30);
+  const [variantLimit, setVariantLimit] = useState(24);
   const chosen = useMemo(() => {
     const byId = new Map(listings.map(row => [row.id, row]));
     if (initialListing?.isOrphan) byId.set(initialListing.id, initialListing);
@@ -240,6 +241,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
       setNewSku("");
       setNewName("");
       setVariantQuery("");
+      setVariantLimit(24);
     }
   }
 
@@ -281,8 +283,9 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
     }).sort((a, b) => Number(b.conflicts.length === 0) - Number(a.conflicts.length === 0) || b.score - a.score);
   }, [variants, primary, selectedAttrs, primaryAttrs, linkedLabels]);
 
-  const recommended = ranked.filter((item) => item.conflicts.length === 0 && item.score >= 2).slice(0, 4);
+  const recommended = variantQuery.trim() ? [] : ranked.filter((item) => item.conflicts.length === 0 && item.score >= 2).slice(0, 4);
   const visibleRanked = ranked.filter((item) => {
+    if (recommended.includes(item)) return false;
     const q = variantQuery.trim().toLowerCase();
     return !q || [item.variant.sku, item.variant.name, item.variant.masterProduct.name, item.attrs.color, item.attrs.size, ...item.labels].some((value) => value?.toLowerCase().includes(q));
   });
@@ -340,11 +343,11 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
   }
 
   const footer = (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-      <div className="text-xs text-muted-foreground">
-        {step === 1 ? `${chosen.length} produk dipilih` : step === 2 ? createNew ? "Membuat varian gudang baru" : selectedCandidate ? `Target: ${selectedCandidate.variant.sku}` : "Pilih varian gudang" : `${chosen.length} listing → satu stok fisik`}
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border pt-2 sm:pt-4">
+      <div role="status" className="max-h-16 max-w-full overflow-auto text-xs [overflow-wrap:anywhere] text-muted-foreground">
+        {selectionError ? <strong className="text-destructive">{selectionError}</strong> : step === 1 ? `${chosen.length} produk dipilih` : step === 2 ? createNew ? "Membuat varian gudang baru" : selectedCandidate ? `Target: ${selectedCandidate.variant.sku}` : "Pilih varian gudang" : `${chosen.length} listing → satu stok fisik`}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="ms-auto flex max-w-full items-center justify-end gap-1 max-sm:[&_button]:min-h-10 max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs sm:w-auto sm:gap-2">
         {step > 1 && <Button variant="outline" onClick={() => { setError(null); setAcknowledge(false); setStep((s) => (s - 1) as 1 | 2); }} disabled={saving}><ArrowLeft size={15} /> Kembali</Button>}
         {step < 3 ? (
           <Button onClick={() => { setError(null); if (step === 2) setTargetId(effectiveTargetId); setStep((s) => (s + 1) as 2 | 3); }} disabled={saving || !!selectionError || !chosen.length || (step === 2 && !validTarget)}>
@@ -360,38 +363,37 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
   );
 
   return (
-    <DialogContent className="flex max-h-[92dvh] max-w-5xl flex-col gap-4 overflow-hidden p-5 md:p-6">
+    <DialogContent className="flex max-h-[96dvh] max-w-[calc(100%-1rem)] flex-col gap-2 overflow-hidden p-3 sm:max-w-5xl sm:gap-4 md:p-6">
         <DialogHeader className="text-start">
           <DialogTitle className="flex items-center gap-2 text-lg">
             <Link2 size={18} className="text-primary" /> Hubungkan Produk
           </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
+          <DialogDescription className="sr-only sm:not-sr-only sm:text-xs text-muted-foreground">
             Satu stok fisik gudang dapat dipakai bersama oleh beberapa listing toko. Stok Anak dan Dewasa tetap terpisah bila barangnya berbeda.
           </DialogDescription>
         </DialogHeader>
         <Stepper step={step} />
         {error && <ErrorFeedback error={error} />}
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pe-1">
+        <div key={step} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto [overflow-wrap:anywhere] pe-1">
           {step === 1 && (
             <>
               {primary ? (
-                <section className="flex flex-col gap-4 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-start">
-                  <Photo src={primary.imageUrl} alt={primary.platformTitle || primary.channelSku} size={88} />
-                  <div className="min-w-0 flex-1 space-y-2">
+                <section className="flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
+                  <Photo src={primary.imageUrl} alt={primary.platformTitle || primary.channelSku} size={56} />
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1 rounded-full bg-background px-2.5 py-1 text-xs font-semibold text-foreground"><StoreIcon size={12} /> {storeName(primary.account?.id)}</span>
                       {primary.account?.platform && <span className="rounded-full bg-muted px-2 py-1 text-[11px] text-muted-foreground">{primary.account.platform === "TIKTOK_SHOP" ? "TikTok Shop" : primary.account.platform === "SHOPEE" ? "Shopee" : primary.account.platform}</span>}
                     </div>
                     <h3 className="text-base font-semibold text-foreground">{primary.platformTitle || "Nama produk belum tersedia"}</h3>
-                    <p className="text-xs text-muted-foreground">SKU seller: <strong className="font-mono text-foreground">{primary.sellerSku || "Belum tersimpan"}</strong> · Kode toko: <span className="font-mono">{primary.channelSku}</span></p>
+                    <p className="text-xs text-muted-foreground">SKU penjual: <strong className="font-mono text-foreground">{primary.sellerSku || "Belum tersimpan"}</strong> · ID listing: <span className="font-mono">{primary.channelSku}</span></p>
                     <p className="text-sm font-medium">{primary.attributes}</p>
-                    <AttributeChips attributes={primaryAttrs} />
+                    {!primary.attributes && <AttributeChips attributes={primaryAttrs} />}
                     <p className="text-xs text-muted-foreground">SKU pusat saat ini: {primary.variant ? <strong className="font-mono text-foreground">{primary.variant.sku}</strong> : <span className="text-warning">Belum terhubung</span>}</p>
                   </div>
                 </section>
               ) : null}
-              {selectionError && <p role="alert" className="text-sm text-destructive">{selectionError}</p>}
               {chosen.length > 0 && <div className="flex flex-wrap gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={() => changeSelection([])}>Pilih ulang produk</Button>
                 {chosen.slice(1).map(item => <button type="button" key={item.id} className="rounded-lg border px-2 py-1 text-xs" onClick={() => changeSelection(selectedIds.filter(id => id !== item.id))}>
@@ -405,12 +407,12 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                     <h4 className="text-sm font-semibold">{primary ? "Tambahkan listing lain bila perlu" : "Pilih satu produk toko"}</h4>
                     <p className="text-xs text-muted-foreground">{primary ? "Cari juga SKU yang berbeda. Centang hanya barang dengan warna, ukuran dan isi paket yang sama." : "Daftar awal memuat produk yang belum terhubung. Cari nama atau kode untuk melihat semua produk."}</p>
                   </div>
-                  <div className="flex w-full gap-2 sm:w-auto">
-                    <div className="relative flex-1 sm:w-56">
+                  <div className="grid w-full min-w-0 gap-2 sm:grid-cols-2">
+                    <div className="relative min-w-0">
                       <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                      <input value={listingQuery} onChange={(e) => { setListingQuery(e.target.value); setLimit(30); }} placeholder="Cari produk, SKU, warna" aria-label={primary ? "Cari listing terkait" : "Cari produk marketplace"} className="h-9 w-full rounded-lg border border-input bg-background ps-8 pe-3 text-xs" />
+                      <input value={listingQuery} onChange={(e) => { setListingQuery(e.target.value); setLimit(30); }} placeholder="Cari produk, SKU, warna" aria-label={primary ? "Cari listing terkait" : "Cari produk marketplace"} className="h-10 w-full rounded-lg border border-input bg-background ps-8 pe-3 text-xs" />
                     </div>
-                    <select value={listingStore} onChange={(e) => { setListingStore(e.target.value); setLimit(30); }} aria-label="Filter toko listing" className="h-9 rounded-lg border border-input bg-background px-2 text-xs">
+                    <select value={listingStore} onChange={(e) => { setListingStore(e.target.value); setLimit(30); }} aria-label="Filter toko listing" className="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-2 text-xs">
                       <option value="all">Semua toko</option>
                       {stores.map((store) => <option key={store.id} value={store.id}>{store.name} · {store.platform === "TIKTOK_SHOP" ? "TikTok Shop" : store.platform}</option>)}
                     </select>
@@ -419,7 +421,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                 {visibleGroup.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">{primary ? "Tidak ada hasil lain. Cari dengan kode toko atau lanjutkan dengan pilihan sekarang." : "Tidak ada produk yang cocok. Ubah pencarian atau pilih toko lain."}</p>
                 ) : (
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {visibleGroup.map((row) => {
                       const checked = selectedIds.includes(row.id);
                       const attrs = listingAttributes(row);
@@ -430,7 +432,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                           <div className="min-w-0 flex-1 space-y-1">
                             <p className="text-xs font-semibold text-muted-foreground">{storeName(row.account?.id)} · {row.account?.platform === "TIKTOK_SHOP" ? "TikTok Shop" : row.account?.platform}</p>
                             <p className="truncate text-sm font-medium text-foreground">{row.platformTitle || row.channelSku}</p>
-                            <p className="font-mono text-[11px] text-muted-foreground">{row.attributes} · SKU {row.sellerSku || "—"} · ID {row.channelSku} · {row.variant?.sku ?? "belum terhubung"}</p>
+                            <p className="font-mono text-xs text-muted-foreground">{row.attributes || "Atribut belum tersedia"} · SKU {row.sellerSku || "—"} · ID {row.channelSku} · {row.variant?.sku ?? "belum terhubung"}</p>
                             <AttributeChips attributes={attrs} />
                           </div>
                         </label>
@@ -447,8 +449,8 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-sm font-semibold">Rekomendasi varian gudang</h4>
-                  <p className="text-xs text-muted-foreground">Diperingkat dari kecocokan warna, ukuran, dan isi paket. Konflik atribut tidak direkomendasikan otomatis.</p>
+                  <h4 className="text-sm font-semibold">Pilih SKU pusat</h4>
+                  <p className="text-xs text-muted-foreground">Cocokkan warna, ukuran, dan isi paket dengan barang di gudang.</p>
                 </div>
                 {canCreate ? <Button variant={createNew ? "default" : "outline"} size="sm" onClick={() => { setCreateNew((v) => !v); setTargetId(""); setAcknowledge(false); }}>
                   <Package size={14} /> {createNew ? "Batal buat baru" : "Buat varian baru"}
@@ -456,7 +458,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
               </div>
 
               {createNew ? (
-                <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 sm:grid-cols-2">
+                <section className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/20 p-4 sm:grid-cols-2">
                   <label className="space-y-1 text-xs font-medium">SKU pusat baru <span className="text-destructive">*</span>
                     <input value={newSku} onChange={(e) => setNewSku(e.target.value)} placeholder="Mis. MAX-KS-MERAH" className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-mono" />
                   </label>
@@ -470,10 +472,14 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                 </section>
               ) : (
                 <>
+                    <div className="relative">
+                      <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                      <input value={variantQuery} onChange={(e) => { setVariantQuery(e.target.value); setVariantLimit(24); setTargetId(""); }} placeholder="Cari SKU pusat, nama produk, atau warna" aria-label="Cari varian gudang" className="h-10 w-full rounded-lg border border-input bg-background ps-9 pe-3 text-sm" />
+                    </div>
                   {recommended.length > 0 && (
                     <section className="space-y-2">
-                      <p className="text-xs font-semibold text-success">Paling cocok</p>
-                      <div className="grid gap-2 sm:grid-cols-2">
+                      <p className="text-xs font-semibold text-success">Saran berdasarkan atribut</p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {recommended.map(({ variant, attrs, score }) => (
                           <VariantOption key={variant.id} variant={variant} attrs={attrs} conflicts={[]} selected={effectiveTargetId === variant.id} onSelect={() => { setTargetId(variant.id); setAcknowledge(false); }} badge={score >= 5 ? "Beberapa atribut cocok" : "Cocok sebagian"} />
                         ))}
@@ -481,18 +487,19 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                     </section>
                   )}
                   <section className="space-y-2">
-                    <div className="relative">
-                      <Search size={14} className="absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                      <input value={variantQuery} onChange={(e) => { setVariantQuery(e.target.value); setTargetId(""); }} placeholder="Cari SKU pusat, nama produk, atau warna" aria-label="Cari varian gudang" className="h-10 w-full rounded-lg border border-input bg-background ps-9 pe-3 text-sm" />
-                    </div>
-                    {visibleRanked.length === 0 ? (
+                    {visibleRanked.length === 0 && !recommended.length ? (
                       <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">Tidak ada varian gudang yang cocok dengan pencarian.</p>
                     ) : (
-                      <div className="grid max-h-[42dvh] gap-2 overflow-y-auto pe-1 sm:grid-cols-2">
-                        {visibleRanked.map(({ variant, attrs, conflicts: variantConflicts }) => (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {visibleRanked.slice(0, variantLimit).map(({ variant, attrs, conflicts: variantConflicts }) => (
                           <VariantOption key={variant.id} variant={variant} attrs={attrs} conflicts={variantConflicts} selected={effectiveTargetId === variant.id} onSelect={() => { setTargetId(variant.id); setAcknowledge(false); }} />
                         ))}
                       </div>
+                    )}
+                    {visibleRanked.length > variantLimit && (
+                      <Button type="button" variant="outline" onClick={() => setVariantLimit(n => n + 24)}>
+                        Lihat SKU lainnya ({variantLimit} dari {visibleRanked.length})
+                      </Button>
                     )}
                   </section>
                 </>
@@ -506,16 +513,16 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                 <h4 className="mb-3 text-sm font-semibold">Produk marketplace</h4>
                 <div className="space-y-2">
                   {chosen.map((row) => (
-                    <div key={row.id} className="flex items-center gap-3 rounded-lg bg-muted/30 p-2.5">
+                    <div key={row.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/30 p-2.5">
                       <Photo src={row.imageUrl} alt={row.platformTitle || row.channelSku} size={44} />
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-medium text-muted-foreground">{storeName(row.account?.id)} · {row.account?.platform}</p>
-                        <p className="truncate text-sm font-medium">{row.platformTitle || row.channelSku}</p>
+                        <p className="text-sm font-medium">{row.platformTitle || row.channelSku}</p>
                         <p className="font-mono text-[11px] text-muted-foreground">SKU {row.sellerSku || "—"} · ID {row.channelSku}</p>
                         <p className="text-xs font-semibold">{row.attributes}</p>
                         <AttributeChips attributes={listingAttributes(row)} />
                       </div>
-                      <span className="text-xs text-muted-foreground">{row.variant?.sku ? `Saat ini ${row.variant.sku}` : "Belum terhubung"}</span>
+                      <span className="w-full text-xs text-muted-foreground sm:w-auto sm:max-w-48">{row.variant?.sku ? `Saat ini ${row.variant.sku}` : "Belum terhubung"}</span>
                     </div>
                   ))}
                 </div>
@@ -557,7 +564,7 @@ function ConnectProductFlow({ onOpenChange, initialListing, listings, variants, 
                 </div>
               )}
               <label className="flex items-start gap-2 pt-1 text-sm font-medium">
-                <input type="checkbox" checked={acknowledge} onChange={(e) => setAcknowledge(e.target.checked)} className="mt-0.5 size-4 accent-primary" />
+                <input type="checkbox" checked={acknowledge} onChange={(e) => setAcknowledge(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-primary" />
                 Saya sudah memeriksa warna, ukuran, isi paket dan SKU tujuan. Semua pilihan merujuk ke barang fisik yang sama.
               </label>
 
