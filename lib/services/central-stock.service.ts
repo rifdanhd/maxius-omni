@@ -176,6 +176,49 @@ export async function orderDebits(tx: Prisma.TransactionClient, orderId: string)
   return new Map(rows.map(row => [row.variantId, -(row._sum.changeQty ?? 0)] as const));
 }
 
+/**
+ * Debit ORDER suatu pesanan, dipetakan ke varian yang saat ini ditunjuk
+ * mapping listing item tersebut. Setelah split, OrderItem lama masih menunjuk
+ * varian sumber yang diarsipkan sedangkan ProductMapping listing sudah pindah
+ * ke varian hasil split; pembatalan/retur harus mengembalikan stok ke varian
+ * hasil split yang benar, bukan ke varian arsip.
+ */
+export async function orderDebitsForCurrentVariants(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  accountId: string | null
+) {
+  const debits = await orderDebits(tx, orderId);
+  if (debits.size === 0 || !accountId) return debits;
+  const items = await tx.orderItem.findMany({
+    where: { orderId, variantId: { not: null } },
+    select: { channelSku: true, variantId: true, qty: true },
+    orderBy: { id: "asc" },
+  });
+  if (items.length === 0) return debits;
+  const mappings = await tx.productMapping.findMany({
+    where: { accountId, channelSku: { in: [...new Set(items.map((item) => item.channelSku))] } },
+    select: { channelSku: true, variantId: true },
+  });
+  const currentVariant = new Map(mappings.map((mapping) => [mapping.channelSku, mapping.variantId]));
+  const remaining = new Map(debits);
+  const remapped = new Map<string, number>();
+  const add = (variantId: string, qty: number) => {
+    if (qty > 0) remapped.set(variantId, (remapped.get(variantId) ?? 0) + qty);
+  };
+  for (const item of items) {
+    const originalVariantId = item.variantId;
+    if (!originalVariantId || item.qty <= 0) continue;
+    const available = remaining.get(originalVariantId) ?? 0;
+    if (available <= 0) continue;
+    const moved = Math.min(available, item.qty);
+    remaining.set(originalVariantId, available - moved);
+    add(currentVariant.get(item.channelSku) ?? originalVariantId, moved);
+  }
+  for (const [variantId, qty] of remaining) add(variantId, qty);
+  return remapped;
+}
+
 export async function returnedUnits(tx: Prisma.TransactionClient, orderId: string, variantId: string) {
   const result = await tx.returnItem.aggregate({
     where: { variantId, returnRequest: { orderId }, restockedAt: { not: null } },
@@ -471,7 +514,7 @@ export async function restoreStockForCanceledOrder(
         select: { id: true },
       });
       if (already) return;
-      const deductions = await orderDebits(tx, order.id);
+      const deductions = await orderDebitsForCurrentVariants(tx, order.id, order.accountId);
       for (const [variantId, qty] of deductions) {
         const changeQty = qty - await returnedUnits(tx, order.id, variantId);
         if (changeQty <= 0) continue;

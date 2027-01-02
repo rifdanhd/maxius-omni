@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import {
-  STOCK_REASONS, orderDebits, returnedUnits,
+  STOCK_REASONS, orderDebitsForCurrentVariants, returnedUnits,
   pushVariantStockToOthers,
 } from "@/lib/services/central-stock.service";
 
@@ -76,7 +76,7 @@ export async function restockReturnItem(
       const restored = await tx.stockLedger.findFirst({ where: {
         variantId: variant.id, referenceId: orderId, reason: { in: ["ORDER_CANCELLED", "ORDER_REFUNDED"] },
       } });
-      const deducted = (await orderDebits(tx, orderId)).get(variant.id) ?? 0;
+      const deducted = (await orderDebitsForCurrentVariants(tx, orderId, item.returnRequest.accountId)).get(variant.id) ?? 0;
       if (restored || changeQty + await returnedUnits(tx, orderId, variant.id) > deducted)
         return { ok: false, reason: "Jumlah retur melebihi stok yang masih dapat dikembalikan untuk pesanan ini." };
       const v = await tx.productVariant.update({
