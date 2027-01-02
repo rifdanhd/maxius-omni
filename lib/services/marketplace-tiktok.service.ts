@@ -458,7 +458,9 @@ async function autoLinkKnownTikTokSkus(businessId: string, accountId: string, pr
           // 2. Jika belum ketemu, coba cari dari riwayat pesanan (OrderItem) toko/brand ini
           if (!variantId) {
             const pastOrderItem = await tx.orderItem.findFirst({
-              where: { channelSku: sku.skuId, variantId: { not: null }, order: { account: { businessId } } },
+              where: { channelSku: sku.skuId, variantId: { not: null },
+                variant: { is: { isArchived: false, masterProduct: { businessId } } },
+                order: { account: { businessId } } },
               select: { variantId: true },
             });
             if (pastOrderItem?.variantId) {
@@ -469,7 +471,9 @@ async function autoLinkKnownTikTokSkus(businessId: string, accountId: string, pr
           // 3. Jika belum ketemu, coba cari dari mapping akun lain dalam brand ini
           if (!variantId) {
             const otherMapping = await tx.productMapping.findFirst({
-              where: { channelSku: sku.skuId, variantId: { not: null }, account: { businessId } },
+              where: { channelSku: sku.skuId, variantId: { not: null },
+                variant: { is: { isArchived: false, masterProduct: { businessId } } },
+                account: { businessId } },
               select: { variantId: true },
             });
             if (otherMapping?.variantId) {

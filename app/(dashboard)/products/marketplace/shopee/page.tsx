@@ -51,6 +51,8 @@ type SyncAccountResult = {
   items: number;
   models: number;
   matched: number;
+  unmatched?: number;
+  willArchive?: Array<{ mappingId: string; channelSku: string; variantId: string | null; sku: string | null; reason: string }>;
   error?: string;
 };
 
@@ -118,9 +120,11 @@ export default function ShopeeMarketplacePage() {
   const [detailReturnFocus, setDetailReturnFocus] = useState<HTMLButtonElement | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [pendingSync, setPendingSync] = useState<{ products?: Array<{ accountId: string; productId: string }>; accountIds?: string[]; count: number } | null>(null);
+  const [dryRunSync, setDryRunSync] = useState(false);
   const display = useShopeeDisplay();
   const [syncingAll, setSyncingAll] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importAccounts, setImportAccounts] = useState<string[]>([]);
   const [importLimit, setImportLimit] = useState(100);
@@ -208,7 +212,7 @@ export default function ShopeeMarketplacePage() {
     else void syncAll(scope);
   }
 
-  async function syncAll(scope: NonNullable<typeof pendingSync>) {
+  async function syncAll(scope: NonNullable<typeof pendingSync>, simulate = false) {
     if (operationRef.current) return;
     operationRef.current = true;
     setSyncingAll(true);
@@ -222,7 +226,7 @@ export default function ShopeeMarketplacePage() {
     try {
       const res = await authFetch("/api/marketplace/shopee/products/sync", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...(scope.products ? { products: scope.products } : {}), ...(scope.accountIds ? { accountIds: scope.accountIds } : {}) }),
+        body: JSON.stringify({ ...(scope.products ? { products: scope.products } : {}), ...(scope.accountIds ? { accountIds: scope.accountIds } : {}), ...(simulate ? { dryRun: true } : {}) }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Sinkronisasi gagal.");
@@ -231,12 +235,17 @@ export default function ShopeeMarketplacePage() {
         reportFailure("Bisnis aktif belum memiliki toko Shopee. Hubungkan toko melalui Pengaturan Toko.");
         return;
       }
-      setRefreshKey((k) => k + 1);
       const failed = results.filter((a) => a.error);
       if (failed.length > 0) {
         reportFailure(failed.map((a) => `${a.label}: ${a.error}`).join(" · "));
         return;
       }
+      if (simulate) {
+        const plans = results.flatMap((a) => (a.willArchive ?? []).map((p) => `${storeName(a.label)} · ${p.channelSku}${p.sku ? ` → SKU ${p.sku}` : ""}: ${p.reason}`));
+        notify("success", plans.length ? `Simulasi: ${plans.length} listing/varian AKAN diarsipkan. Tidak ada data diubah.` : "Simulasi: tidak ada listing/varian yang akan diarsipkan. Tidak ada data diubah.", { details: plans.slice(0, 50).join(" · ") || undefined });
+        return;
+      }
+      setRefreshKey((k) => k + 1);
       const okMsg = results
         .map((a) => `${storeName(a.label)}: ${fmtNumber(a.items)} produk, ${fmtNumber(a.models)} varian, ${fmtNumber(a.matched)} diperbarui`)
         .join(" · ");
@@ -257,6 +266,7 @@ export default function ShopeeMarketplacePage() {
         body: JSON.stringify({
           accountIds: importAccounts,
           limit: importLimit,
+          confirmCreateMasters: true,
         }),
       });
       const data = (await res.json().catch(() => null)) as ImportResponse | null;
@@ -369,18 +379,44 @@ export default function ShopeeMarketplacePage() {
                 Batal
               </button>
               <button
-                onClick={runImport}
+                onClick={() => setConfirmImportOpen(true)}
                 disabled={importing || importAccounts.length === 0}
                 className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {importing ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                {importing ? "Mengimpor..." : "Mulai impor"}
+                {importing ? "Mengimpor..." : "Lanjut impor"}
               </button>
             </div>
           </DialogContent>
       </Dialog>
 
-      <AlertDialog open={Boolean(pendingSync)} onOpenChange={(open) => { if (!open) setPendingSync(null); }}>
+      <AlertDialog open={confirmImportOpen} onOpenChange={(open) => { if (!importing) setConfirmImportOpen(open); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Buat produk master baru dari Shopee?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Impor akan menambahkan listing Shopee berstatus <b>NORMAL</b> ke katalog pusat sebagai produk master dan varian baru
+              ({importAccounts.length} toko dipilih, batas {importLimit} produk). Listing yang sudah terhubung hanya diperbarui.
+              Listing nonaktif (UNLIST, BANNED, DELETED) tidak dibuatkan master. Lanjutkan hanya jika Anda menyetujui produk master dibuat otomatis.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={importing}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={importing}
+              onClick={(event) => {
+                event.preventDefault();
+                setConfirmImportOpen(false);
+                void runImport();
+              }}
+            >
+              Ya, impor dan buat master
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={Boolean(pendingSync)} onOpenChange={(open) => { if (!open) { setPendingSync(null); setDryRunSync(false); } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Perbarui data {pendingSync?.products ? "produk terpilih" : "toko"}?</AlertDialogTitle>
@@ -388,7 +424,11 @@ export default function ShopeeMarketplacePage() {
               {pendingSync?.products ? `${fmtNumber(pendingSync.count)} produk terpilih` : `${pendingSync?.accountIds?.length ?? accounts.length} toko, sekitar ${fmtNumber(pendingSync?.count ?? 0)} produk tercatat`} akan diperiksa ke Shopee. Proses dapat memerlukan beberapa menit dan mengambil stok, judul, serta status terbaru. Stok katalog pusat tidak diubah.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => { if (pendingSync) void syncAll(pendingSync); }}>Perbarui sekarang</AlertDialogAction></AlertDialogFooter>
+          <label className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm text-foreground cursor-pointer">
+            <input type="checkbox" className="mt-0.5 w-4 h-4" checked={dryRunSync} onChange={(e) => setDryRunSync(e.target.checked)} />
+            <span><b>Mode simulasi (dry-run)</b> — hanya tampilkan daftar listing dan varian yang AKAN diarsipkan; tidak mengubah data apa pun.</span>
+          </label>
+          <AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => { if (pendingSync) void syncAll(pendingSync, dryRunSync); }}>{dryRunSync ? "Jalankan simulasi" : "Perbarui sekarang"}</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <ShopeeProductDetail row={detail} onClose={() => setDetail(null)} threshold={display.threshold} returnFocus={detailReturnFocus} />

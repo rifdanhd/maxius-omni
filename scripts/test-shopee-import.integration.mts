@@ -80,10 +80,14 @@ globalThis.fetch = (async (input: unknown, init?: unknown) => {
       });
       return { ok: false, status: 500, text: async () => raw, json: async () => JSON.parse(raw) };
     }
+    const requested = (new URL(url).searchParams.get("item_status") ?? "NORMAL").split(",").map((s) => s.trim().toUpperCase());
+    const matching = fixture.items.filter((it) =>
+      requested.includes(String(fixture.info[it.item_id]?.item_status ?? "NORMAL").toUpperCase())
+    );
     const raw = JSON.stringify({
       response: {
-        item: fixture.items,
-        total_count: fixture.items.length,
+        item: matching,
+        total_count: matching.length,
         has_more: fixture.hasMore,
       },
     });

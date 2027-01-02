@@ -11,6 +11,7 @@ export const POST = withAuth(async (req: AuthenticatedRequest) => {
   const body = (await req.json().catch(() => ({}))) as {
     accountIds?: unknown;
     limit?: unknown;
+    confirmCreateMasters?: unknown;
   };
   const accountIds =
     typeof body.accountIds === "string"
@@ -21,6 +22,13 @@ export const POST = withAuth(async (req: AuthenticatedRequest) => {
 
   if (accountIds?.length !== 1) {
     return NextResponse.json({ ok: false, error: "Pilih tepat satu akun Shopee untuk impor." }, { status: 400 });
+  }
+  if (body.confirmCreateMasters !== true) {
+    return NextResponse.json({
+      ok: false,
+      requiresConfirmation: true,
+      error: "Impor Shopee dapat membuat produk master baru. Konfirmasi pemilik diperlukan sebelum melanjutkan.",
+    }, { status: 409 });
   }
   // Scoping: akun pilihan harus milik brand aktif — ID asing → 404 tanpa bocor.
   if (accountIds?.length) {

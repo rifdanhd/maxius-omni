@@ -36,6 +36,7 @@ import {
 } from "@/lib/services/marketplace-shopee.service";
 import { shopeeRawWithModels } from "@/lib/services/shopee-raw";
 import { variantAttributesFromRaw } from "@/lib/services/variant-attributes";
+import { SHOPEE_ITEM_STATUSES, isShopeeInactiveStatus, normalizeShopeeItemStatus } from "@/lib/services/shopee-product-status";
 
 const PAGE_SIZE = 50;
 const MAX_PAGES = 200;
@@ -175,31 +176,37 @@ export async function importShopeeListings(params: {
         known.map((m) => [m.channelSku, { id: m.id, variantId: m.variantId, platformProductId: m.platformProductId }])
       );
 
-      let offset = 0;
-      for (let page = 0; page < MAX_PAGES; page += 1) {
-        if (stats.itemsScanned >= limit) {
-          stats.hasMore = true;
-          break;
-        }
-        const { items, hasNextPage, nextOffset } = await withRefreshedToken(account, (token, shopId, creds) =>
-          getItemList(token, shopId, { offset, pageSize: PAGE_SIZE }, creds)
-        );
-        if (items.length === 0) break;
+      let limitReached = false;
+      for (const statusFilter of SHOPEE_ITEM_STATUSES) {
+        if (limitReached) break;
+        let offset = 0;
+        for (let page = 0; page < MAX_PAGES; page += 1) {
+          if (stats.itemsScanned >= limit) {
+            stats.hasMore = true;
+            limitReached = true;
+            break;
+          }
+          const { items, hasNextPage, nextOffset } = await withRefreshedToken(account, (token, shopId, creds) =>
+            getItemList(token, shopId, { offset, pageSize: PAGE_SIZE, itemStatus: [statusFilter] }, creds)
+          );
+          if (items.length === 0) break;
 
-        const batch = items;
-        const infos = await withRefreshedToken(account, (token, shopId, creds) =>
-          getItemBaseInfo(token, shopId, batch.map((i) => i.item_id), creds)
-        );
-        for (const info of infos) {
-          if (stats.itemsScanned >= limit) { stats.hasMore = true; break; }
-          await importOneItem({ account, businessId: params.businessId, info, byChannelSku, threshold: settings.lowStockDefaultThreshold, stats });
-          stats.itemsScanned += 1;
-        }
+          const batch = items;
+          const infos = await withRefreshedToken(account, (token, shopId, creds) =>
+            getItemBaseInfo(token, shopId, batch.map((i) => i.item_id), creds)
+          );
+          for (const info of infos) {
+            if (stats.itemsScanned >= limit) { stats.hasMore = true; limitReached = true; break; }
+            await importOneItem({ account, businessId: params.businessId, info, byChannelSku, threshold: settings.lowStockDefaultThreshold, stats });
+            stats.itemsScanned += 1;
+          }
+          if (limitReached) break;
 
-        if (batch.length < items.length) stats.hasMore = true;
-        if (!hasNextPage) break;
-        if (nextOffset <= offset || page === MAX_PAGES - 1) { stats.hasMore = true; break; }
-        offset = nextOffset;
+          if (batch.length < items.length) stats.hasMore = true;
+          if (!hasNextPage) break;
+          if (nextOffset <= offset || page === MAX_PAGES - 1) { stats.hasMore = true; break; }
+          offset = nextOffset;
+        }
       }
     } catch (e) {
       stats.error = e instanceof Error ? e.message : String(e);
@@ -222,39 +229,49 @@ async function importOneItem(params: {
   if (!Number.isFinite(itemId) || itemId <= 0) return;
 
   const itemName = trimmed(info.item_name as string | undefined);
-  const itemStatus = trimmed(info.item_status as string | undefined);
-  // Normalisasi status Shopee: UNLISTED/BANNED/REVIEWING dianggap non-aktif
-  const normalizedItemStatus = itemStatus?.toUpperCase() ?? "";
-  const isShopeeInactive = normalizedItemStatus === "UNLISTED" || normalizedItemStatus === "BANNED" || normalizedItemStatus === "REVIEWING";
+  const itemStatus = normalizeShopeeItemStatus(info.item_status as string | undefined) || null;
+  // Status resmi Shopee v2: NORMAL/UNLIST/BANNED/REVIEWING/SELLER_DELETE/SHOPEE_DELETE.
+  // Hanya NORMAL yang boleh membuat master; sisanya diarsipkan (termasuk alias DELETED/UNLISTED).
+  const isShopeeInactive = isShopeeInactiveStatus(itemStatus);
   
   const { models, itemSku } = await withRefreshedToken(account, (token, shopId, creds) =>
     getModelList(token, shopId, itemId, creds)
   );
 
   const descriptors = buildDescriptors({ itemId, itemName, itemStatus, itemSku, info, models });
-  // Set platformStatus berdasarkan status Shopee asli untuk arsipkan nanti
+  // Simpan status Shopee asli (bukan alias) supaya bisa diaudit & dipetakan ulang.
   for (const d of descriptors) {
-    d.platformStatus = isShopeeInactive ? "UNLISTED" : (d.platformStatus ?? itemStatus);
+    d.platformStatus = normalizeShopeeItemStatus(d.platformStatus ?? itemStatus) || null;
   }
   if (descriptors.length === 0) return;
 
   const knownRefs: KnownChannel[] = [];
+  const inactiveVariantIds = new Set<string>();
   for (const d of descriptors) {
     const legacy = d.sellerSku ? byChannelSku.get(d.sellerSku) : undefined;
     const hit = byChannelSku.get(d.channelSku) ?? (legacy && (legacy.platformProductId === String(itemId) || (!legacy.platformProductId && legacy.variantId === null)) ? legacy : undefined);
     if (!hit) continue;
     byChannelSku.set(d.channelSku, hit);
-    // If Shopee product is inactive (UNLISTED/BANNED/REVIEWING), archive the variant
-    const isInactive = isShopeeInactive && (d.platformStatus === "UNLISTED" || d.platformStatus === "BANNED" || d.platformStatus === "REVIEWING");
-    if (hit.variantId && isInactive) {
-      await prisma.productVariant.update({ where: { id: hit.variantId }, data: { isArchived: true } });
-    }
+    // Listing nonaktif (UNLIST/BANNED/DELETED/REVIEWING) → kandidat arsip;
+    // varian hanya diarsipkan bila tidak ada mapping aktif lain (semua toko).
+    const isInactive = isShopeeInactiveStatus(d.platformStatus) || isShopeeInactive;
+    if (hit.variantId && isInactive) inactiveVariantIds.add(hit.variantId);
     if (hit.id) await prisma.productMapping.updateMany({ where: { id: hit.id, accountId: account.id },
       data: { sellerSku: d.sellerSku, platformSkuId: d.platformSkuId, platformStatus: d.platformStatus } });
     if (hit.id && d.sellerSku) await prisma.$transaction((tx) => registerSellerSku(tx, { businessId, mappingId: hit.id, sellerSku: d.sellerSku! }));
     if (hit.imported || hit.variantId) stats.existing += 1;
     else stats.orphan += 1;
     knownRefs.push({ ...hit, channelSku: d.channelSku });
+  }
+  for (const variantId of inactiveVariantIds) {
+    const siblings = await prisma.productMapping.findMany({
+      where: { variantId },
+      select: { platformStatus: true, platformStatusRaw: true },
+    });
+    const hasActiveElsewhere = siblings.some((s) => !isShopeeInactiveStatus(s.platformStatus, s.platformStatusRaw));
+    if (!hasActiveElsewhere) {
+      await prisma.productVariant.updateMany({ where: { id: variantId }, data: { isArchived: true } });
+    }
   }
 
   // Backfill gambar ke master yang sudah ada (hanya jika imageUrl masih kosong).
@@ -275,7 +292,7 @@ async function importOneItem(params: {
     for (const ref of knownRefs) {
       // Ambil platformStatus dari descriptor yang sesuai (status terakhir dari import)
       const matchingDesc = descriptors.find((d) => d.channelSku === ref.channelSku);
-      const platformStatus = matchingDesc?.platformStatus ?? (isShopeeInactive ? "UNLISTED" : null);
+      const platformStatus = matchingDesc?.platformStatus ?? itemStatus;
       await prisma.productMapping.update({
         where: { id: ref.id },
         data: {
@@ -288,7 +305,7 @@ async function importOneItem(params: {
     return;
   }
 
-  if (itemStatus?.toUpperCase() !== "NORMAL") return;
+  if (itemStatus !== "NORMAL") return;
 
   try {
     const delta = await prisma.$transaction(async (tx) => {
@@ -352,8 +369,9 @@ async function importOneItem(params: {
             candidateIds: resolution?.candidates ?? [], reason: duplicate ? "SKU seller ganda pada varian listing yang sama." : "Beberapa SKU master memiliki SKU seller yang sama." });
           continue;
         }
-        // If Shopee product is inactive, mark the variant as archived
-        if (isShopeeInactive && (d.platformStatus === "UNLISTED" || d.platformStatus === "BANNED" || d.platformStatus === "REVIEWING")) {
+        // Status non-NORMAL tidak membuat master baru; blok ini dipertahankan
+        // sebagai pengaman bila filter status berubah di kemudian hari.
+        if (isShopeeInactiveStatus(d.platformStatus) || isShopeeInactive) {
           await tx.productVariant.update({ where: { id: variantId }, data: { isArchived: true } });
         }
         if (initialized) await tx.stockLedger.create({
