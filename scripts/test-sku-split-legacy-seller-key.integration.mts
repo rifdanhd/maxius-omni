@@ -27,11 +27,19 @@ const VAR_SKU = "MAXS-KK-AS";
 const LEGACY_KEY = "MAXS-KK-AS";
 const LISTING_SELLER_SKU = "MAX-KK-AS";
 
+const colors = ["Merah", "Putih", "Oren", "Biru Muda", "Hitam", "Kuning", "Hijau", "Pink"];
+const segments = ["Anak", "Dewasa"] as const;
+const labels = colors.flatMap((color) => segments.map((segment) => `${color}, ${segment}`));
+const sourceChannelSkus = Array.from({ length: 16 }, (_, i) => `legacy-channel-${i}`);
+const remoteOnlySkus = [
+  { id: "remote-new", seller_sku: LISTING_SELLER_SKU, stock: 1 },
+  { id: "remote-history", seller_sku: LISTING_SELLER_SKU, stock: 1 },
+  { id: "remote-other", seller_sku: LISTING_SELLER_SKU, stock: 1 },
+  { id: "remote-legacy-key", seller_sku: LEGACY_KEY, stock: 1 },
+];
 const remoteSkus = [
-  { id: "remote-new", seller_sku: LISTING_SELLER_SKU },
-  { id: "remote-history", seller_sku: LISTING_SELLER_SKU },
-  { id: "remote-other", seller_sku: LISTING_SELLER_SKU },
-  { id: "remote-legacy-key", seller_sku: LEGACY_KEY },
+  ...sourceChannelSkus.map((id, i) => ({ id, seller_sku: LISTING_SELLER_SKU, stock: 1, sku_name: labels[i] })),
+  ...remoteOnlySkus,
 ];
 globalThis.fetch = (async (input: unknown) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : (input as { url: string }).url);
@@ -39,7 +47,7 @@ globalThis.fetch = (async (input: unknown) => {
     return new Response(JSON.stringify({
       code: 0,
       data: {
-        products: [{ id: "product-new", title: "Listing TikTok baru", status: "ACTIVE", skus: remoteSkus }],
+        products: [{ id: "product-active", title: "Kaos Kaki", status: "ACTIVE", skus: remoteSkus }],
         next_page_token: null,
       },
     }), { status: 200, headers: { "content-type": "application/json" } });
@@ -76,22 +84,17 @@ try {
   await prisma.masterSkuKey.create({ data: { businessId, sellerSku: LEGACY_KEY, variantId: oldVariantId } });
 
   await prisma.platformAccount.createMany({ data: [
-    { id: "legacy-key-shopee-a", businessId, platform: "SHOPEE", label: "Toko A", externalShopId: "810001", stockPushEnabled: false },
-    { id: "legacy-key-shopee-b", businessId, platform: "SHOPEE", label: "Toko B", externalShopId: "810002", stockPushEnabled: false },
     { id: tiktokAccountId, businessId, platform: "TIKTOK_SHOP", label: "TikTok Baru", externalShopId: "810003", accessToken: "test-token", shopCipher: "test-cipher", stockPushEnabled: false },
     { id: otherAccountId, businessId, platform: "SHOPEE", label: "Toko Lain", externalShopId: "810004", stockPushEnabled: false },
   ] });
 
-  const colors = ["Merah", "Putih", "Hitam", "Biru"];
-  const segments = ["Anak", "Dewasa"] as const;
-  const labels = colors.flatMap((color) => segments.map((segment) => `${color}, ${segment}`));
-  const mappings = Array.from({ length: 16 }, (_, i) => ({
+  const mappings = labels.map((label, i) => ({
     id: `legacy-map-${i}`,
-    accountId: i % 2 === 0 ? "legacy-key-shopee-a" : "legacy-key-shopee-b",
-    channelSku: `legacy-channel-${i}`,
+    accountId: tiktokAccountId,
+    channelSku: sourceChannelSkus[i],
     variantId: oldVariantId,
     sellerSku: LISTING_SELLER_SKU,
-    variantAttributes: labels[i % labels.length],
+    variantAttributes: label,
     updatedAt: new Date(),
   }));
   await prisma.productMapping.createMany({ data: mappings });
@@ -113,8 +116,8 @@ try {
     assert.ok(sku, `SKU tujuan harus terbentuk untuk ${choice.id}`);
     grouped.set(sku, (grouped.get(sku) ?? 0) + 1);
   }
-  assert.equal(grouped.size, 8);
-  const amounts = [...grouped.keys()].sort().map((sku) => ({ sku, stock: 2, safety: 0 }));
+  assert.equal(grouped.size, 16);
+  const amounts = [...grouped.keys()].sort().map((sku) => ({ sku, stock: 1, safety: 0 }));
 
   const result = await splitSku(businessId, actorId, {
     action: "split",
@@ -125,17 +128,26 @@ try {
     choices,
     amounts,
   });
-  assert.equal(result.updated, 8);
+  assert.equal(result.updated, 16);
 
   const oldVariant = () => prisma.productVariant.findUniqueOrThrow({ where: { id: oldVariantId } });
   assert.equal((await oldVariant()).isArchived, true);
   assert.equal((await oldVariant()).stock, 0);
 
   const active = await prisma.productVariant.findMany({ where: { masterProductId: productId, isArchived: false } });
-  assert.equal(active.length, 8);
+  assert.equal(active.length, 16);
   assert.equal(active.reduce((sum, row) => sum + row.stock, 0), 16);
   assert.equal(await prisma.productMapping.count({ where: { variantId: { in: active.map((v) => v.id) }, sellerSku: LISTING_SELLER_SKU } }), 16);
   assert.equal(await prisma.productMapping.count({ where: { variantId: oldVariantId } }), 0);
+  const splitMappings = await prisma.productMapping.findMany({
+    where: { variantId: { in: active.map((v) => v.id) } },
+    select: { id: true, channelSku: true, sellerSku: true, variantId: true },
+    orderBy: { id: "asc" },
+  });
+  assert.equal(splitMappings.length, 16);
+  for (const variant of active) {
+    assert.equal(splitMappings.filter((mapping) => mapping.variantId === variant.id).length, 1);
+  }
 
   assert.equal((await prisma.masterSkuKey.findUniqueOrThrow({ where: { businessId_sellerSku: { businessId, sellerSku: LEGACY_KEY } } })).variantId, null);
   assert.equal((await prisma.masterSkuKey.findUniqueOrThrow({ where: { businessId_sellerSku: { businessId, sellerSku: LISTING_SELLER_SKU } } })).variantId, null);
@@ -171,17 +183,25 @@ try {
   const [sync] = await syncTikTokListings(businessId, tiktokAccountId);
   assert.equal(sync.error, undefined);
   assert.equal((await oldVariant()).isArchived, true);
+  const afterSyncMappings = await prisma.productMapping.findMany({
+    where: { id: { in: splitMappings.map((m) => m.id) } },
+    select: { id: true, channelSku: true, sellerSku: true, variantId: true },
+    orderBy: { id: "asc" },
+  });
+  assert.deepEqual(afterSyncMappings, splitMappings);
+  assert.equal(await prisma.productMapping.count({ where: { variantId: { in: active.map((v) => v.id) } } }), 16);
+  for (const variant of active) {
+    assert.equal(await prisma.productMapping.count({ where: { variantId: variant.id } }), 1);
+  }
   assert.equal(await prisma.productMapping.count({
-    where: { accountId: tiktokAccountId, channelSku: { in: remoteSkus.map((s) => s.id) }, variantId: { not: null } },
+    where: { accountId: tiktokAccountId, channelSku: { in: remoteOnlySkus.map((s) => s.id) }, variantId: { not: null } },
   }), 0);
-  assert.equal(await prisma.productMapping.count({
-    where: { accountId: tiktokAccountId, variantId: { in: [oldVariantId, ...active.map((v) => v.id)] } },
-  }), 0);
+  assert.equal(await prisma.productMapping.count({ where: { variantId: oldVariantId, id: { not: "legacy-history-other-shop" } } }), 0);
   assert.equal((await prisma.masterSkuKey.findUniqueOrThrow({ where: { businessId_sellerSku: { businessId, sellerSku: LEGACY_KEY } } })).variantId, null);
   assert.equal((await prisma.masterSkuKey.findUniqueOrThrow({ where: { businessId_sellerSku: { businessId, sellerSku: LISTING_SELLER_SKU } } })).variantId, null);
 
-  console.log("PASS split dengan MasterSkuKey legacy + 16 mapping seller SKU baru");
-  console.log("PASS sync TikTok/auto-link tidak menautkan ke varian lama atau satu varian hasil split");
+  console.log("PASS split dengan MasterSkuKey legacy + 16 atribut menjadi 16 varian @1 mapping, stok total 16");
+  console.log("PASS sync TikTok mempertahankan 16 mapping hasil split dan tidak menautkan listing baru");
 } finally {
   await prisma.$disconnect();
   db.cleanup();
