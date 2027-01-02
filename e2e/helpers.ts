@@ -74,7 +74,7 @@ export async function login(page: Page, username = 'admin', password = TEST_ADMI
   }
   expect(response.status(), 'Login pengujian harus berhasil').toBe(200);
   await page.waitForURL('/dashboard', { timeout: 90_000, waitUntil: 'commit' });
-  await expect(page.getByText('Yang Perlu Dilakukan')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: 'Prioritas seluruh toko' })).toBeVisible({ timeout: 60_000 });
 }
 
 export const SHOT = (name: string) =>

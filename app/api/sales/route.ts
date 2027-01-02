@@ -31,7 +31,7 @@ export const POST = withAuth(async (req: AuthenticatedRequest) => {
         return NextResponse.json({ error: "Akun tidak ditemukan." }, { status: 404 });
       }
     }
-    const result = await recordSale({ accountId, channelSku, qty });
+    const result = await recordSale({ accountId, channelSku, qty, requestId: req.headers.get("Idempotency-Key") ?? body.requestId });
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Gagal mencatat penjualan.";

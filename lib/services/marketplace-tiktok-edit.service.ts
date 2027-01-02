@@ -1,3 +1,5 @@
+import { getInventorySettings } from "./inventory-settings.service";
+import { stockPushDisabledReason } from "./stock-push.policy";
 import { prisma } from "@/lib/db/prisma";
 import { assertSameBrand } from "@/lib/services/business-scope.service";
 import {
@@ -585,23 +587,27 @@ export async function submitTikTokEdit(
       save_mode: "LISTING",
     };
 
+    // Full listing edits include inventory. Respect the same gate as stock jobs.
+    const account = await prisma.platformAccount.findUniqueOrThrow({ where: { id: m.accountId } });
+    const blocked = stockPushDisabledReason(account, await getInventorySettings(account.businessId));
+    if (blocked) return { ok: false, error: blocked };
     const result = await editProduct(token, cipher, productId, payload);
 
     // ---- 6) API sukses → baru update DB lokal. ----
-    const stockTotal = input.variants.reduce((sum, v) => sum + Math.round(Number(v.stock || 0)), 0);
+    // A listing edit cannot adjust warehouse balances or verify a marketplace read.
     const variantUpdates = input.variants
       .filter((v) => v.localVariantId)
       .map((v) =>
         prisma.productVariant.update({
-          where: { id: v.localVariantId! },
-          data: { price: Number(v.price), stock: Math.round(Number(v.stock)) },
+          where: { id: v.localVariantId!, masterProduct: { businessId: account.businessId } },
+          data: { price: Number(v.price) },
         })
       );
     await Promise.all([
       ...variantUpdates,
       prisma.productMapping.update({
         where: { id: mappingId },
-        data: { platformTitle: title, platformStock: stockTotal, lastSyncedAt: new Date() },
+        data: { platformTitle: title, lastStockPushAt: new Date(), lastStockPushStatus: "SUCCESS", lastStockPushError: null },
       }),
     ]);
 

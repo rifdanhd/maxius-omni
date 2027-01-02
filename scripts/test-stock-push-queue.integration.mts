@@ -129,6 +129,8 @@ const account = await prisma.platformAccount.create({
 const noTokenAccount = await prisma.platformAccount.create({
   data: { platform: "TIKTOK_SHOP", label: "T3 Tanpa Token", businessId: business.id },
 });
+// Exercise the channel gate and adapter after the initial stock gate.
+await prisma.inventorySetting.upsert({ where: { businessId: business.id }, create: { id: business.id, businessId: business.id, stockBaselineReady: true }, update: { stockBaselineReady: true } });
 const master = await prisma.masterProduct.create({ data: { name: "Queue fixture", businessId: business.id } });
 for (const acc of [account, noTokenAccount]) for (const sku of ["CH-1", "CH-2", "CH-3"]) {
   const variant = await prisma.productVariant.upsert({ where: { masterProductId_sku: { masterProductId: master.id, sku } }, create: { sku, masterProductId: master.id, stock: 100 }, update: {} });
@@ -304,7 +306,10 @@ try {
   oldRetry.fn(); await drainAsync();
   check("retry usang tidak mengirim ulang quantity lama", attempts === 2);
   const mapping = await prisma.productMapping.findUniqueOrThrow({ where: { accountId_channelSku: { accountId: account.id, channelSku: "CH-1" } } });
-  check("snapshot tetap quantity terbaru", mapping.platformStock === 99);
+  const lastWrite = httpCalls.filter(c => c.url.includes("/inventory/update")).at(-1);
+  const sent = lastWrite?.body?.skus as Array<{ inventory: Array<{ quantity: number }> }>;
+  check("stok terbaru terkirim tanpa memalsukan pembacaan", sent?.[0]?.inventory[0]?.quantity === 99 &&
+    mapping.lastStockPushStatus === "SUCCESS" && mapping.platformStock === null);
 } finally { restoreTimers(); updateResponder = () => ({ status: 200, body: { code: 0, data: {} } }); }
 console.log("\n[7] Gate diperiksa ulang saat flush, bukan hanya saat enqueue");
 _resetStockPushQueueForTests(); httpCalls.length = 0; stubTimers();

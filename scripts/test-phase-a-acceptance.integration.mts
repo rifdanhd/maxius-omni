@@ -214,6 +214,8 @@ await ok("perubahan beruntun → 1 PENDING nilai terakhir", async () => {
 console.log("=== Hasil per-item: syncStockToMarketplaces surface success/failed ===");
 await ok("1 sukses (bertoken→antrean) + 1 gagal (tanpa token) → array 2 hasil, isolasi utuh", async () => {
   const { syncStockToMarketplaces } = await import("@/lib/services/sync.service");
+  // Exercise the channel gate and adapter after the initial stock gate.
+  await prisma.inventorySetting.upsert({ where: { businessId: business.id }, create: { id: business.id, businessId: business.id, stockBaselineReady: true }, update: { stockBaselineReady: true } });
   const goodAcc = await prisma.platformAccount.create({
     data: {
       platform: "TIKTOK_SHOP",

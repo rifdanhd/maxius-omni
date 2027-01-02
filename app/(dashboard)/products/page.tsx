@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 type Mapping = {
+  variantAttributes?: string | null;
   id: string;
   channelSku: string;
   sellerSku?: string | null;
@@ -350,7 +351,7 @@ export default function MasterProductsPage() {
   }
 
   const filtered = useMemo(() => {
-    const query = q.trim().toLowerCase();
+    // Pencarian nama, atribut dan kode toko sudah dilakukan sebelum paginasi di server.
     let list = products;
 
     // Filter tab: Semua Produk tidak memfilter apa pun; Produk Satuan
@@ -361,18 +362,6 @@ export default function MasterProductsPage() {
       list = list.filter((p) => isBundle(p));
     }
 
-    if (query) {
-      list = list.filter((p) => {
-        const skus = p.variants.map((v) => v.sku.toLowerCase());
-        const channelSkus = p.variants
-          .flatMap((v) => v.mappings.map((m) => m.channelSku.toLowerCase()));
-        return (
-          p.name.toLowerCase().includes(query) ||
-          skus.some((s) => s.includes(query)) ||
-          channelSkus.some((s) => s.includes(query))
-        );
-      });
-    }
     if (filterLevel === "low") {
       list = list.filter((p) => productStockSummary(p).level !== "ok");
     } else if (filterLevel === "out") {
@@ -404,7 +393,7 @@ export default function MasterProductsPage() {
       }
     });
     return list;
-  }, [products, q, sort, filterLevel, activeTab, categoryFilter, platformFilter, storeFilter]);
+  }, [products, sort, filterLevel, activeTab, categoryFilter, platformFilter, storeFilter]);
 
   const resetFilters = () => {
     setSearchInput("");
@@ -486,7 +475,7 @@ export default function MasterProductsPage() {
               <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">Data produk utama</span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-              Kelola produk, SKU dan hubungan toko. Untuk mengatur jumlah stok, buka <a className="font-semibold underline" href="/inventory">Stok Varian</a>.
+              Gunakan satu SKU pusat untuk setiap kombinasi warna, ukuran, dan isi paket. Periksa hasil hitung di <a className="font-semibold underline" href="/wms/warehouse">Gudang Utama</a> dan kelola saldo di <a className="font-semibold underline" href="/inventory">Stok Varian</a>.
             </p>
           </div>
 
@@ -615,7 +604,7 @@ export default function MasterProductsPage() {
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Cari nama produk, SKU, atau SKU marketplace"
+              placeholder="Cari nama, SKU, warna, ukuran, atau kode toko"
               className="border border-border rounded-md pl-3 pr-10 py-2 text-sm outline-none w-full h-[38px] font-medium"
             />
             <Search size={16} className="text-muted-foreground absolute right-3 top-2.5" />
@@ -1136,7 +1125,7 @@ export default function MasterProductsPage() {
                                             <span className="min-w-0">
                                               <span className="block truncate">{v.name?.trim() || v.sku}</span>
                                               {attributes.length > 0 && (
-                                                <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground" title={attributes.join(" · ")}>
+                                                <span className="mt-1 block max-w-xs whitespace-normal text-xs font-normal text-muted-foreground [overflow-wrap:anywhere]" title={attributes.join(" · ")}>
                                                   Atribut: {attributes.slice(0, 3).join(" · ")}{attributes.length > 3 ? ` +${attributes.length - 3}` : ""}
                                                 </span>
                                               )}
@@ -1166,9 +1155,21 @@ export default function MasterProductsPage() {
                                           <a className="text-xs font-semibold underline" href={`/products/mapping?q=${encodeURIComponent(v.sku)}`}>
                                             {v.mappings.length ? `${v.mappings.length} terhubung` : "Periksa SKU"}
                                           </a>
-                                          {v.mappings.map((m) => <p className="mt-1 break-all text-xs" key={m.id}>
-                                            {m.account?.label} · {m.account?.platform} · SKU penjual {m.sellerSku || "belum tersedia"} · ID/kode {m.channelSku}
-                                          </p>)}
+                                          {v.mappings.length > 0 && (
+                                            <details className="mt-1 max-w-sm whitespace-normal text-xs">
+                                              <summary className="cursor-pointer py-2 font-medium text-primary">
+                                                Lihat {new Set(v.mappings.map(m => m.account?.id).filter(Boolean)).size} toko
+                                                {(v.attributes?.length ?? 0) > 1 && " · Cek perbedaan atribut"}
+                                              </summary>
+                                              {v.mappings.map(m => (
+                                                <div key={m.id} className="mt-2 border-t pt-2 [overflow-wrap:anywhere]">
+                                                  <strong>{m.account?.label} · {m.account?.platform === "TIKTOK_SHOP" ? "TikTok Shop" : m.account?.platform}</strong>
+                                                  <p>{m.variantAttributes || "Atribut belum tersedia"}</p>
+                                                  <p className="break-all">SKU penjual {m.sellerSku || "belum tersedia"} · ID {m.channelSku}</p>
+                                                </div>
+                                              ))}
+                                            </details>
+                                          )}
                                         </td>
                                       </tr>
                                     );
@@ -1659,4 +1660,3 @@ function BundleModal({
     </div>
   );
 }
-

@@ -1,3 +1,4 @@
+import { archivedVariantSql } from "./master-stock.service";
 import { prisma } from "@/lib/db/prisma";
 import {
   effectiveStock,
@@ -55,6 +56,7 @@ export type DashboardKpi = {
   centralStock: { variantCount: number; totalUnits: number; totalSellable: number };
   lowStock: { count: number; top: KpiLowStockRow[] };
   mismatch: { total: number; failed: number; pendingRetry: number };
+  readback: { matched: number; different: number; unreadable: number; pending: number };
   syncErrors: { count7d: number; byKind: Array<{ kind: string; count: number }> };
   storeHealth: KpiStoreHealth[];
 };
@@ -65,20 +67,20 @@ const num = (v: unknown): number =>
 export async function getDashboardKpi(businessId: string): Promise<DashboardKpi> {
   const since = new Date(Date.now() - KPI_WINDOW_DAYS * 86_400_000);
 
-  const [central, lowCount, lowTop, mismatch, syncErrGroups, accounts] = await Promise.all([
+  const [central, lowCount, lowTop, mismatch, syncErrGroups, accounts, checks] = await Promise.all([
     prisma.$queryRaw<Array<{ c: bigint; units: bigint | null; sellable: bigint | null }>>`
       SELECT COUNT(*) AS c,
              COALESCE(SUM(pv.stock), 0) AS units,
              COALESCE(SUM(GREATEST(pv.stock - pv."safetyStock", 0)), 0) AS sellable
       FROM "ProductVariant" pv
       JOIN "MasterProduct" mp ON mp.id = pv."masterProductId"
-      WHERE mp."businessId" = ${businessId}
+      WHERE mp."businessId" = ${businessId} AND NOT ${archivedVariantSql}
     `,
     prisma.$queryRaw<Array<{ c: bigint }>>`
       SELECT COUNT(*) AS c
       FROM "ProductVariant" pv
       JOIN "MasterProduct" mp ON mp.id = pv."masterProductId"
-      WHERE ${lowStockSql("pv", "mp")} AND mp."businessId" = ${businessId}
+      WHERE ${lowStockSql("pv", "mp")} AND mp."businessId" = ${businessId} AND NOT ${archivedVariantSql}
     `,
     prisma.$queryRaw<
       Array<{
@@ -94,7 +96,7 @@ export async function getDashboardKpi(businessId: string): Promise<DashboardKpi>
              mp.name AS "productName", pv.stock AS stock, pv."safetyStock" AS "safetyStock"
       FROM "ProductVariant" pv
       JOIN "MasterProduct" mp ON mp.id = pv."masterProductId"
-      WHERE ${lowStockSql("pv", "mp")} AND mp."businessId" = ${businessId}
+      WHERE ${lowStockSql("pv", "mp")} AND mp."businessId" = ${businessId} AND NOT ${archivedVariantSql}
       ORDER BY (pv.stock - pv."safetyStock") ASC
       LIMIT 5
     `,
@@ -109,34 +111,37 @@ export async function getDashboardKpi(businessId: string): Promise<DashboardKpi>
       select: { id: true, label: true, platform: true, accessToken: true, shopCipher: true },
       orderBy: { label: "asc" },
     }),
+    prisma.$queryRaw<Array<{ status: string; n: bigint }>>`
+      SELECT s.status, COUNT(*) AS n FROM "ProductMapping" m
+      JOIN "PlatformAccount" a ON a.id = m."accountId"
+      JOIN "SyncLog" s ON s.id = 'stock-readback:' || m.id AND s."accountId" = a.id
+      WHERE a."businessId" = ${businessId} AND m."variantId" IS NOT NULL
+        AND m."lastStockPushStatus" = 'SUCCESS' AND s.kind = 'stock_readback'
+        AND s."createdAt" >= ${new Date(Date.now() - 86400000)}
+        AND s."createdAt" >= m."lastStockPushAt" AND s."createdAt" >= m."updatedAt"
+      GROUP BY s.status
+    `,
   ]);
 
-  // Kesehatan per akun: aktivitas terakhir + error 7d + mismatch (akun sedikit,
-  // query kecil per akun paralel — bukan N+1 atas ribuan baris).
-  const health: KpiStoreHealth[] = await Promise.all(
-    accounts.map(async (a) => {
-      const [lastOrder, lastSync, errors7d, failedJobs, retryJobs, orphanSkus] = await Promise.all([
-        prisma.order.aggregate({ where: { accountId: a.id }, _max: { createTime: true } }),
-        prisma.syncLog.aggregate({ where: { accountId: a.id }, _max: { createdAt: true } }),
-        prisma.syncLog.count({ where: { accountId: a.id, status: "error", createdAt: { gte: since } } }),
-        prisma.syncJob.count({ where: { accountId: a.id, status: "FAILED" } }),
-        prisma.syncJob.count({ where: { accountId: a.id, status: "PENDING", retryCount: { gte: 1 } } }),
-        prisma.syncLog.count({ where: { accountId: a.id, kind: "orphan_sku", handledAt: null } }),
-      ]);
-      return {
-        accountId: a.id,
-        label: a.label,
-        platform: a.platform,
-        hasToken: !!a.accessToken,
-        hasCipher: !!a.shopCipher,
-        lastOrderAt: lastOrder._max.createTime,
-        lastSyncAt: lastSync._max.createdAt,
-        errors7d,
-        mismatch: failedJobs + retryJobs,
-        orphanSkus,
-      };
-    })
-  );
+  // Group by store, so adding a store does not add another six queries.
+  const accountId = { in: accounts.map(a => a.id) };
+  const [orders, logs, errors, jobs, orphans] = await Promise.all([
+    prisma.order.groupBy({ by: ["accountId"], where: { accountId }, _max: { createTime: true } }),
+    prisma.syncLog.groupBy({ by: ["accountId"], where: { accountId }, _max: { createdAt: true } }),
+    prisma.syncLog.groupBy({ by: ["accountId"], where: { accountId, status: "error", createdAt: { gte: since } }, _count: true }),
+    prisma.syncJob.groupBy({ by: ["accountId"], where: { accountId,
+      OR: [{ status: "FAILED" }, { status: "PENDING", retryCount: { gte: 1 } }] }, _count: true }),
+    prisma.syncLog.groupBy({ by: ["accountId"], where: { accountId, kind: "orphan_sku", handledAt: null }, _count: true }),
+  ]);
+  const health: KpiStoreHealth[] = accounts.map(a => ({
+    accountId: a.id, label: a.label, platform: a.platform,
+    hasToken: !!a.accessToken, hasCipher: !!a.shopCipher,
+    lastOrderAt: orders.find(r => r.accountId === a.id)?._max.createTime ?? null,
+    lastSyncAt: logs.find(r => r.accountId === a.id)?._max.createdAt ?? null,
+    errors7d: errors.find(r => r.accountId === a.id)?._count ?? 0,
+    mismatch: jobs.find(r => r.accountId === a.id)?._count ?? 0,
+    orphanSkus: orphans.find(r => r.accountId === a.id)?._count ?? 0,
+  }));
 
   const byKind = syncErrGroups
     .map((g) => ({ kind: g.kind, count: g._count._all }))
@@ -165,6 +170,13 @@ export async function getDashboardKpi(businessId: string): Promise<DashboardKpi>
       }),
     },
     mismatch,
+    readback: {
+      matched: num(checks.find(r => r.status === "matched")?.n),
+      different: num(checks.find(r => r.status === "different")?.n),
+      unreadable: num(checks.find(r => r.status === "unreadable")?.n),
+      pending: checks.filter(r => ["pending", "retry1", "retry2", "checking"].includes(r.status))
+        .reduce((total, r) => total + num(r.n), 0),
+    },
     syncErrors: {
       count7d: byKind.reduce((s, g) => s + g.count, 0),
       byKind,

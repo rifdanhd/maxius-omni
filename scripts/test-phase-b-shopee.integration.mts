@@ -50,6 +50,8 @@ const tiktokAcc = await prisma.platformAccount.create({
   },
 });
 
+// Exercise the channel gate and adapter after the initial stock gate.
+await prisma.inventorySetting.upsert({ where: { businessId: business.id }, create: { id: business.id, businessId: business.id, stockBaselineReady: true }, update: { stockBaselineReady: true } });
 const fixtureProduct = await prisma.masterProduct.create({ data: { name: "Dispatch fixture", businessId: business.id } });
 const fixtureVariant = await prisma.productVariant.create({ data: { masterProductId: fixtureProduct.id, sku: "DISPATCH", stock: 50 } });
 for (const [accountId, channelSku] of [[shopeeAcc.id, "SP-1"], [tiktokAcc.id, "TT-1"]]) await prisma.productMapping.create({ data: { accountId, channelSku, variantId: fixtureVariant.id, updatedAt: new Date() } });

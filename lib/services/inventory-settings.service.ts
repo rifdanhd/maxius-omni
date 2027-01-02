@@ -1,3 +1,4 @@
+import { warehouseVariants } from "./warehouse-readiness.service";
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_BUSINESS_ID } from "@/lib/services/business-scope.service";
 import { getStockReviews } from "@/lib/services/stock-review.service";
@@ -205,11 +206,7 @@ export class BaselineGateError extends Error {
 
 /**
  * Baseline siap = tidak ada stok awal mencurigakan + SETIAP varian ter-mapping
- * punya catatan stok awal. Catatan dihitung dari reason INIT maupun
- * INITIAL_STOCK: impor Shopee/Salin Produk menulis INIT, sedangkan hitung
- * stok fisik manual menulis INITIAL_STOCK. Sebelumnya INIT tidak dihitung,
- * sehingga brand yang baseline-nya berasal dari impor tidak pernah bisa
- * mengaktifkan konfirmasi (selalu "belum lengkap").
+ * punya catatan hitung fisik. INIT dari impor hanya salinan kanal.
  */
 async function assertBaselineReady(businessId: string): Promise<void> {
   const reviews = await getStockReviews(businessId);
@@ -224,19 +221,7 @@ async function assertBaselineReady(businessId: string): Promise<void> {
       }))
     );
   }
-  const rows = await prisma.$queryRaw<Array<{ sku: string; name: string; initialized: boolean }>>`
-    SELECT pv."sku" AS sku, mp."name" AS name,
-      BOOL_OR(EXISTS (
-        SELECT 1 FROM "StockLedger" sl
-        WHERE sl."variantId" = pv."id" AND sl."reason" IN ('INIT', 'INITIAL_STOCK')
-      )) AS initialized
-    FROM "ProductMapping" pm
-    JOIN "ProductVariant" pv ON pv."id" = pm."variantId"
-    JOIN "MasterProduct" mp ON mp."id" = pv."masterProductId"
-    WHERE mp."businessId" = ${businessId} AND mp."isActive" = true AND pv."isArchived" = false
-    GROUP BY pv."id", pv."sku", mp."name"
-    ORDER BY pv."sku"
-  `;
+  const rows = (await warehouseVariants(businessId)).filter(row => row.listings > 0);
   const mapped = rows.length;
   if (mapped === 0) {
     throw new BaselineGateError(
@@ -244,7 +229,7 @@ async function assertBaselineReady(businessId: string): Promise<void> {
       []
     );
   }
-  const missing = rows.filter((row) => !row.initialized);
+  const missing = rows.filter((row) => !row.countedAt);
   if (missing.length) {
     throw new BaselineGateError(
       `Baseline belum lengkap: ${mapped - missing.length} dari ${mapped} varian yang sudah ter-mapping memiliki stok awal.`,
@@ -252,7 +237,7 @@ async function assertBaselineReady(businessId: string): Promise<void> {
         sku: row.sku,
         name: row.name,
         stock: null,
-        issue: "Belum ada catatan stok awal (INITIAL_STOCK)",
+        issue: "Belum ada stok awal atau opname selesai",
       }))
     );
   }

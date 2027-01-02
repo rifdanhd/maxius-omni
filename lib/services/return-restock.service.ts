@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import {
-  STOCK_REASONS,
+  STOCK_REASONS, orderDebits, returnedUnits,
   pushVariantStockToOthers,
 } from "@/lib/services/central-stock.service";
 
@@ -37,6 +37,7 @@ export async function restockReturnItem(
         select: {
           id: true,
           externalReturnId: true,
+          orderId: true,
           type: true,
           accountId: true,
           account: { select: { isFrozen: true } },
@@ -57,12 +58,27 @@ export async function restockReturnItem(
   });
   if (!variant) return { ok: false, reason: "varian tidak ditemukan" };
 
+  const orderId = item.returnRequest.orderId;
+  if (!orderId) return { ok: false, reason: "Hubungkan retur ke pesanan asal sebelum menambah stok." };
   const changeQty = item.qty;
   let stockAfter = 0;
   let ledgerId: string | null = null;
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const decision = await prisma.$transaction(async (tx) => {
+      const [order] = await tx.$queryRaw<{id: string}[]>`
+        SELECT id FROM "Order" WHERE id = ${orderId} AND "accountId" = ${item.returnRequest.accountId} FOR UPDATE`;
+      if (!order) return { ok: false, reason: "Pesanan asal tidak cocok dengan toko." };
+      const current = await tx.returnItem.findUnique({ where: { id: item.id } });
+      if (current?.restockedAt) return { ok: true, already: true };
+      if (!current || current.qty !== changeQty || current.variantId !== variant.id)
+        return { ok: false, reason: "Data retur berubah. Muat ulang." };
+      const restored = await tx.stockLedger.findFirst({ where: {
+        variantId: variant.id, referenceId: orderId, reason: { in: ["ORDER_CANCELLED", "ORDER_REFUNDED"] },
+      } });
+      const deducted = (await orderDebits(tx, orderId)).get(variant.id) ?? 0;
+      if (restored || changeQty + await returnedUnits(tx, orderId, variant.id) > deducted)
+        return { ok: false, reason: "Jumlah retur melebihi stok yang masih dapat dikembalikan untuk pesanan ini." };
       const v = await tx.productVariant.update({
         where: { id: variant.id },
         data: { stock: { increment: changeQty } },
@@ -102,6 +118,7 @@ export async function restockReturnItem(
         },
       });
     });
+    if (decision) return decision;
   } catch (error) {
     // Unique ledger gugur = sudah direstock proses lain → idempoten.
     if (

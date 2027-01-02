@@ -7,7 +7,7 @@ import { setupTestDb } from "./lib/test-db";
 const database = setupTestDb("master_sku", { migrate: false });
 const migration = "20261025_010000_master_sku_inventory";
 const execute = (sql: string) => execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "db", "execute", "--url", database.url, "--stdin"], { input: sql, stdio: ["pipe", "pipe", "pipe"] });
-execute(readdirSync("prisma/migrations").filter((name) => /^\d/.test(name) && name !== migration).sort()
+execute(readdirSync("prisma/migrations").filter((name) => /^\d/.test(name) && name < migration).sort()
   .map((name) => readFileSync(path.join("prisma/migrations", name, "migration.sql"), "utf8")).join("\n"));
 execute(`
   INSERT INTO "Business" (id,name,"updatedAt") VALUES ('tenant-a','A',NOW()),('tenant-b','B',NOW());
@@ -17,6 +17,9 @@ execute(`
     ('duplicate-a','DUP',5,0,'dup-a',NOW()),('duplicate-b','DUP',9,0,'dup-b',NOW());
 `);
 execute(readFileSync(`prisma/migrations/${migration}/migration.sql`, "utf8"));
+for (const name of readdirSync("prisma/migrations").filter(name => /^\d/.test(name) && name > migration).sort()) {
+  execute(readFileSync(path.join("prisma/migrations", name, "migration.sql"), "utf8"));
+}
 process.env.PII_ENC_KEY = "ab".repeat(32);
 process.env.SHOPEE_PARTNER_ID = "999888";
 process.env.SHOPEE_PARTNER_KEY = "fixture-key";
@@ -83,6 +86,15 @@ try {
   assert.equal(dispatched.succeeded, 2);
   assert.equal(calls.length, 3);
   assert.ok(calls.every((call) => call.quantity === 100));
+  const beforeRead = await getMasterStock("tenant-a", new URLSearchParams());
+  const waiting = beforeRead.rows.find(r => r.id === "variant-a")!.listings;
+  assert.equal(waiting.filter(l => l.status === "PENDING").length, 2);
+  assert.equal(waiting.filter(l => l.status === "SUCCESS").length, 0);
+  // Simulate a later catalog read for the two accepted writes.
+  await prisma.productMapping.updateMany({
+    where: { variantId: "variant-a", lastStockPushStatus: "SUCCESS" },
+    data: { platformStock: 100, lastSyncedAt: new Date(Date.now() + 1000) },
+  });
   let result = await getMasterStock("tenant-a", new URLSearchParams());
   let row = result.rows.find((row) => row.id === "variant-a")!;
   assert.equal(row.listings.filter((listing) => listing.status === "SUCCESS").length, 2);

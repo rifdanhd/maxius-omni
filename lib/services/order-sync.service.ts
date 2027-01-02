@@ -89,16 +89,19 @@ export async function resolveVariantId(
   aliases: string[] = []
 ): Promise<string | null> {
   if (!channelSku) return null;
+  // Channel IDs are scoped to the store. A shared seller label alone
+  // must not redirect an unknown color to a different listing.
   const keys = [...new Set([channelSku, ...aliases].filter(Boolean))];
-  {
-    const matches = await prisma.productMapping.findMany({
-      where: { accountId, OR: [{ channelSku: { in: keys } }, { sellerSku: { in: keys } }], variantId: { not: null } },
-      select: { variantId: true },
-    });
-    const variants = [...new Set(matches.map((m) => m.variantId).filter((id): id is string => id !== null))];
-    if (variants.length > 1) throw new Error(`Mapping SKU "${channelSku}" bertentangan dengan Seller SKU. Periksa mapping toko ini.`);
-    return variants[0] ?? null;
-  }
+  const matches = await prisma.productMapping.findMany({
+    where: { accountId, channelSku: { in: keys } },
+    select: { channelSku: true, variantId: true },
+  });
+  const exact = matches.find(m => m.channelSku === channelSku);
+  if (exact && !exact.variantId) return null;
+  // Preserve explicit legacy mappings keyed by seller SKU, including conflict detection.
+  const variants = new Set(matches.flatMap(m => m.variantId ? [m.variantId] : []));
+  if (variants.size > 1) throw new Error(`Mapping SKU "${channelSku}" bertentangan dengan Seller SKU. Periksa mapping toko ini.`);
+  return exact?.variantId ?? [...variants][0] ?? null;
 }
 
 /** Persiapkan field PII dari recipient_address: nama polos, HP & alamat terenkripsi. */

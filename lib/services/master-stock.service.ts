@@ -10,6 +10,11 @@ import { variantAttributesFromRaw } from "@/lib/services/variant-attributes";
 export const UNFULFILLED_ORDER_STATUSES = ["UNPAID", "ON_HOLD", "AWAITING_SHIPMENT", "PARTIALLY_SHIPPING"];
 const ARCHIVED_STATUSES = ["INACTIVE", "ARCHIVED", "DELETED", "UNLIST", "BANNED", "SELLER_DELETE", "PLATFORM_DELETE", "SELLER_DEACTIVATED", "PLATFORM_DEACTIVATED", "FREEZE", "FROZEN", "SUSPENDED", "DRAFT", "DEACTIVATED", "UNMATCHED", "MODEL_INACTIVE"];
 
+export const archivedVariantSql = Prisma.sql`(pv."isArchived" OR NOT mp."isActive" OR upper(mp.status) IN (${Prisma.join(ARCHIVED_STATUSES)})
+    OR (EXISTS (SELECT 1 FROM "ProductMapping" pm WHERE pm."variantId" = pv.id)
+      AND NOT EXISTS (SELECT 1 FROM "ProductMapping" pm WHERE pm."variantId" = pv.id
+        AND COALESCE(upper(pm."platformStatus"), 'ACTIVE') NOT IN (${Prisma.join(ARCHIVED_STATUSES)}))))`;
+
 export async function getMasterStock(businessId: string, params: URLSearchParams): Promise<MasterStockResult> {
   const settings = await getCachedInventorySettings(businessId);
   const enabledPlatforms = [settings.syncPushShopee ? "SHOPEE" : "", settings.syncPushTiktok ? "TIKTOK_SHOP" : "", settings.syncPushTokopedia ? "TOKOPEDIA" : ""].filter(Boolean);
@@ -32,10 +37,7 @@ export async function getMasterStock(businessId: string, params: URLSearchParams
     stock_desc: Prisma.sql`stock DESC, name ASC, id ASC`,
   };
   const order = sorts[params.get("sort") ?? "name"] ?? sorts.name;
-  const archived = Prisma.sql`(pv."isArchived" OR NOT mp."isActive" OR upper(mp.status) IN (${Prisma.join(ARCHIVED_STATUSES)})
-    OR (EXISTS (SELECT 1 FROM "ProductMapping" pm WHERE pm."variantId" = pv.id)
-      AND NOT EXISTS (SELECT 1 FROM "ProductMapping" pm WHERE pm."variantId" = pv.id
-        AND COALESCE(upper(pm."platformStatus"), 'ACTIVE') NOT IN (${Prisma.join(ARCHIVED_STATUSES)}))))`;
+  const archived = archivedVariantSql;
   const base = Prisma.sql`
     WITH pending AS (
       SELECT oi."variantId" AS id, SUM(oi.qty)::bigint AS qty
@@ -151,7 +153,7 @@ export async function getMasterStock(businessId: string, params: URLSearchParams
       const status = blockedReason ? "DISABLED" as const : pendingEvents.has(variant.id) || job?.status === "PROCESSING" || (job?.status === "PENDING" && job.retryCount === 0) ? "PENDING" as const
         : mapping.lastStockPushStatus === "FAILED" || job?.status === "FAILED" ? "FAILED" as const
           : mapping.lastStockPushStatus === "PENDING" || mapping.platformStock !== quantity
-            ? "PENDING" as const : mapping.lastSyncedAt ? "SUCCESS" as const : "PENDING" as const;
+            ? "PENDING" as const : mapping.lastSyncedAt && (!mapping.lastStockPushAt || mapping.lastSyncedAt > mapping.lastStockPushAt) ? "SUCCESS" as const : "PENDING" as const;
       return { id: mapping.id, accountId: mapping.accountId, store: mapping.account.label, platform: mapping.account.platform,
         channelSku: mapping.channelSku, sellerSku: mapping.sellerSku, platformSkuId: mapping.platformSkuId,
         platformTitle: mapping.platformTitle, imageUrl: mapping.imageUrl ?? variant.masterProduct.imageUrl,

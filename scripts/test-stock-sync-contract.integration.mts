@@ -111,12 +111,12 @@ try {
   const signed = [...tiktokWrite.url.searchParams.entries()].filter(([key]) => key !== "sign" && key !== "access_token").sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => key + value).join("");
   const signBody = "fixture-own-secret" + tiktokWrite.url.pathname + signed + JSON.stringify(tiktokWrite.body) + "fixture-own-secret";
   assert.equal(tiktokWrite.url.searchParams.get("sign"), crypto.createHmac("sha256", "fixture-own-secret").update(signBody).digest("hex"));
-  assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: tt.id } })).platformStock, 90);
+  assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: tt.id } })).platformStock, 1, "A push cannot replace the last observed stock");
   const previousSync = (await prisma.productMapping.findUniqueOrThrow({ where: { id: tt.id } })).lastSyncedAt;
   failSku = tt.platformSkuId!;
   assert.equal((await pushStockAndWait("tt", tt.channelSku, 90)).success, false);
   const rejectedMapping = await prisma.productMapping.findUniqueOrThrow({ where: { id: tt.id } });
-  assert.equal(rejectedMapping.platformStock, 90);
+  assert.equal(rejectedMapping.platformStock, 1, "A push cannot replace the last observed stock");
   assert.equal(rejectedMapping.lastSyncedAt?.getTime(), previousSync?.getTime());
   assert.equal(rejectedMapping.lastStockPushStatus, "FAILED");
   failSku = "";
@@ -189,7 +189,7 @@ try {
   await changeMasterStock("a", "fixture-user", [{ variantId: variant.id, expectedVersion: balance.version, warehouseId: "warehouse-a", kind: "IN", quantity: 10, reason: "fixture restok", requestId: "fixture-restock-stock-sync" }]);
   await drainStockOutbox(100, "a");
   const completed = await processDueSyncJobs({ businessId: "a" }); assert.ok(completed.succeeded >= 2);
-  assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: tt.id } })).platformStock, 100);
+  assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: tt.id } })).platformStock, 1, "Worker ACK is not a stock observation");
   await logStockPush("tt", tt.channelSku, 100, "dry_run", "fixture dry run");
   assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: tt.id } })).lastStockPushStatus, "SUCCESS");
   const other = await prisma.productVariant.create({ data: { masterProductId: product.id, sku: "CHANGED-MAPPING", stock: 5 } });

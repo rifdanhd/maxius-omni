@@ -148,7 +148,8 @@ async function callApi(
       "User-Agent": "maxius-platform/1.0.0",
     },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  // Stock retries must re-check the latest revision, permissions and quantity in the queue.
+  }, apiPath.endsWith("/inventory/update") ? 1 : 3);
 
   // Body bisa non-JSON (HTML error page dsb.) — parse aman supaya HTTP error
   // tetap membawa pesan terstruktur TikTok, bukan SyntaxError yang membingungkan.
@@ -1299,14 +1300,13 @@ export async function searchTikTokInventory(
     for (const row of rows) {
       for (const sku of row.skus ?? []) {
         if (!sku.id || !row.product_id) continue;
-        const warehouseQuantity = (sku.warehouse_inventory ?? []).reduce(
-          (sum, warehouse) => sum + (Number.isInteger(warehouse.available_quantity) ? warehouse.available_quantity! : 0),
-          0,
-        );
-        const availableQuantity = Number.isInteger(sku.total_available_quantity)
-          ? sku.total_available_quantity!
-          : warehouseQuantity;
-        if (availableQuantity < 0) throw new Error(`[TikTok] Available inventory negatif untuk SKU ${sku.id}.`);
+        const warehouses = sku.warehouse_inventory ?? [];
+        const complete = warehouses.length > 0 && warehouses.every(w =>
+          Number.isSafeInteger(w.available_quantity) && w.available_quantity! >= 0);
+        const availableQuantity = sku.total_available_quantity ??
+          (complete ? warehouses.reduce((sum, w) => sum + w.available_quantity!, 0) : null);
+        if (availableQuantity === null || !Number.isSafeInteger(availableQuantity) || availableQuantity < 0)
+          throw new Error("Jumlah tersedia TikTok belum dapat diverifikasi.");
         snapshots.push({
           productId: row.product_id,
           skuId: sku.id,

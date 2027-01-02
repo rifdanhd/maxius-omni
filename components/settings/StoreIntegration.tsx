@@ -209,26 +209,29 @@ export default function StoreIntegration() {
   const platformLabel = (platform?: string) =>
     platform === "SHOPEE" ? "Shopee" : platform === "TIKTOK_SHOP" ? "TikTok Shop" : (platform ?? "—");
 
+  const [view, setView] = useState("all");
+  const [search, setSearch] = useState("");
+  const needsReview = (store: StoreItem) =>
+    store.isFrozen || store.status !== "connected" || failedSyncIds.includes(store.id);
+  const matchesView = (store: StoreItem, key: string) =>
+    key === "all" || (key === "review" ? needsReview(store) : key === store.platform);
+  const visible = stores.filter(store => matchesView(store, view) &&
+    [store.name, store.businessName, platformLabel(store.platform)].some(value =>
+      value?.toLowerCase().includes(search.trim().toLowerCase())));
+  const filters = [
+    ["all", "Semua toko"], ["review", "Perlu diperiksa"],
+    ...Array.from(new Set(stores.flatMap(store => store.platform ? [store.platform] : [])))
+      .map(platform => [platform, platformLabel(platform)]),
+  ];
+
   return (
     <div className="flex flex-col h-full font-sans">
       {deleteNotice && <Feedback className="mb-4" variant={deleteNotice.ok ? "success" : "error"} title={deleteNotice.ok ? "Toko berhasil dihapus" : "Penghapusan toko belum berhasil"} description={deleteNotice.text} action={!deleteNotice.ok ? <Button variant="outline" onClick={loadStores}>Muat ulang daftar toko</Button> : undefined} />}
       {notice && <Feedback className="mb-4" variant={notice.ok ? "success" : "error"} title={notice.ok ? "Toko diperbarui" : "Koneksi belum berhasil"} description={notice.ok ? notice.text : friendlyError(notice.text, "Coba perbarui data toko lagi. Jika tetap gagal, periksa izin toko di marketplace.")} details={notice.ok ? undefined : notice.text} />}
-      {/* Header Section */}
-      <div className="flex flex-col lg:flex-row items-start justify-between gap-4 mb-8 p-6 bg-muted border border-border rounded-xl">
-        <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground">
-              <ShopeeLogo size={20} />
-              Shopee
-            </span>
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground">
-              <span aria-hidden="true" className="inline-flex h-6 w-10 items-center justify-center rounded-md bg-white"><TikTokLogo size={20} /></span>
-              TikTok Shop
-            </span>
-          </div>
-          <h2 className="text-lg font-bold text-foreground">Tambahkan Semua Toko Marketplace kamu</h2>
-          <p className="text-sm text-muted-foreground mt-1">Mulai dengan Tambahkan Marketplace dan selesaikan pemberian izin. Setelah terhubung, buka Produk Marketplace untuk memperbarui data, mengimpor produk, atau menghubungkannya ke katalog pusat.</p>
-        </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+          aria-label="Cari toko atau marketplace" placeholder="Cari toko atau marketplace"
+          className="h-10 w-full min-w-0 rounded-lg border bg-background px-3 text-sm sm:max-w-sm" />
         <button 
           onClick={() => setIsModalOpen(true)}
           className="bg-primary hover:bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-semibold transition-colors shrink-0"
@@ -237,19 +240,29 @@ export default function StoreIntegration() {
         </button>
       </div>
 
+      {!loading && !loadError && stores.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filter akun">
+          {filters.map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
+              className="min-h-10 rounded-lg border px-3 text-sm aria-pressed:border-primary aria-pressed:bg-primary/5 aria-pressed:font-semibold">
+              {label} · {stores.filter(store => matchesView(store, key)).length}
+            </button>
+          ))}
+        </div>
+      )}
       {/* Table Section */}
       <div className="flex-1 overflow-x-auto border border-border rounded-xl">
-        <table className="w-full text-left min-w-[800px] border-collapse">
-          <thead>
+        <table className="w-full text-left border-collapse max-lg:block lg:table-fixed">
+          <thead className="max-lg:sr-only">
               <tr className="bg-muted text-foreground text-xs uppercase border-b border-border">
-                <th className="px-6 py-4 font-semibold w-[25%]">Nama Toko</th>
-                <th className="px-6 py-4 font-semibold w-[20%]">Platform</th>
-                <th className="px-6 py-4 font-semibold w-[20%]">Status</th>
-                <th className="px-6 py-4 font-semibold w-[20%]">Sinkron Terakhir</th>
-                <th className="px-6 py-4 font-semibold text-right w-[15%]">Atur</th>
+                <th className="px-3 py-4 font-semibold w-[25%]">Nama Toko</th>
+                <th className="px-3 py-4 font-semibold w-[20%]">Platform</th>
+                <th className="px-3 py-4 font-semibold w-[20%]">Status</th>
+                <th className="px-3 py-4 font-semibold w-[20%]">Sinkron Terakhir</th>
+                <th className="px-3 py-4 font-semibold text-right w-[15%]">Atur</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-lg:block">
               {loading ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-6">
@@ -269,15 +282,20 @@ export default function StoreIntegration() {
                 <td colSpan={5} className="px-6 py-8 text-center text-sm text-muted-foreground">Belum ada toko terhubung. Klik Tambahkan Marketplace di atas, pilih Shopee atau TikTok Shop, lalu berikan izin akses.</td>
               </tr>
             ) : (
-              stores.map((store) => (
-                <tr key={store.id} className="border-b border-border hover:bg-muted transition-colors">
-                  <td className="px-6 py-4">
+              visible.length === 0 ? (
+                <tr><td colSpan={5} className="p-5 text-sm">
+                  Tidak ada toko sesuai filter.{" "}
+                  <button type="button" className="font-medium text-primary underline" onClick={() => { setSearch(""); setView("all"); }}>Tampilkan semua</button>
+                </td></tr>
+              ) : visible.map((store) => (
+                <tr key={store.id} className="border-b border-border transition-colors hover:bg-muted/40 [overflow-wrap:anywhere] max-lg:grid max-lg:grid-cols-1 max-lg:gap-2 max-lg:p-4 max-lg:[&>td]:block max-lg:[&>td]:p-0">
+                  <td className="px-3 py-4">
                     <div className="flex items-center gap-3">
                       <StorePlatformLogo platform={store.platform} />
                       <span className="text-sm font-semibold text-foreground">{store.name}</span>
                     </div>
                   </td>
-                  <td className="px-6 py-4">
+                  <td className="px-3 py-4">
                     <span className="text-sm text-foreground">{store.platform ? platformLabel(store.platform) : "—"}</span>
                     {store.scope && (
                       <div className="text-xs text-muted-foreground truncate max-w-[200px]" title={store.scope}>
@@ -285,7 +303,8 @@ export default function StoreIntegration() {
                       </div>
                     )}
                   </td>
-                  <td className="px-6 py-4">
+                  <td className="px-3 py-4">
+                    {failedSyncIds.includes(store.id) && <p className="mb-1 text-xs font-medium text-destructive">Pembaruan produk gagal</p>}
                     <StatusBadge status={store.isFrozen ? "inactive" : store.status === "expired" && store.canRefresh ? "pending" : store.status ?? "unlinked"} label={store.isFrozen ? "Dibekukan" : store.status === "connected" ? "Terhubung" : store.status === "expired" ? store.canRefresh ? "Menunggu pembaruan" : "Perlu dihubungkan ulang" : "Belum terhubung"} />
                     {!store.isFrozen && store.status === "expired" && store.canRefresh && (
                       <div className="mt-1 max-w-[240px] text-xs text-muted-foreground">Koneksi akan dicoba diperbarui otomatis saat data toko disinkronkan.</div>
@@ -296,23 +315,26 @@ export default function StoreIntegration() {
                     {store.stockPushEnabled !== undefined && ["SHOPEE", "TIKTOK_SHOP"].includes(store.platform ?? "") && (
                       <div className="mt-2 space-y-1.5">
                         <p className={`text-xs font-medium ${store.stockPushEnabled ? "text-success" : "text-muted-foreground"}`}>
-                          Push stok {store.stockPushEnabled ? "aktif" : "nonaktif"}
+                          Izin kirim stok {store.stockPushEnabled ? "aktif" : "nonaktif"}
                         </p>
                         <Button type="button" variant="outline" size="sm" aria-label={`${store.stockPushEnabled ? "Nonaktifkan" : "Aktifkan"} push stok ${store.name}`} disabled={pushSavingId !== null || store.isFrozen}
                           onClick={() => { void handlePushSetting(store, !store.stockPushEnabled); }}>
-                          {pushSavingId === store.id ? "Menyimpan…" : `${store.stockPushEnabled ? "Nonaktifkan" : "Aktifkan"} push stok`}
+                          {pushSavingId === store.id ? "Menyimpan…" : `${store.stockPushEnabled ? "Nonaktifkan" : "Aktifkan"} izin stok`}
                         </Button>
                         <p className="max-w-60 text-xs text-muted-foreground">{store.stockPushEnabled ? "Pengiriman tetap mengikuti pengaturan server, brand, dan marketplace." : "Stok pusat tidak dikirim ke toko ini."}</p>
                       </div>
                     )}
                   </td>
-                  <td className="px-6 py-4">
+                  <td className="px-3 py-4">
                     <span className="text-sm text-foreground">
-                      {store.lastSyncAt ? new Date(store.lastSyncAt).toLocaleString("id-ID") : "-"}
+                      <span className="lg:hidden">Sinkron terakhir · </span>
+                      {store.lastSyncAt && Number.isFinite(Date.parse(store.lastSyncAt))
+                        ? new Date(store.lastSyncAt).toLocaleString("id-ID", {timeZone: "Asia/Jakarta", dateStyle: "medium", timeStyle: "short"}) + " WIB"
+                        : "Belum ada catatan"}
                     </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center justify-end gap-3">
+                  <td className="px-3 py-4">
+                    <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                       {!store.isFrozen && store.authorizePath && ((store.status !== "connected" && !store.canRefresh) || failedSyncIds.includes(store.id)) && (
                         <button
                           onClick={() => {
@@ -330,20 +352,20 @@ export default function StoreIntegration() {
                         onClick={() => handleSync(store.id)}
                         aria-label={`Perbarui data ${store.name}`}
                         disabled={syncingId !== null || store.isFrozen || (store.status !== "connected" && !store.canRefresh)}
-                        className="text-foreground hover:bg-muted p-1.5 rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-10 items-center gap-1.5 border px-2 text-xs text-foreground hover:bg-muted rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                         title={syncingId === store.id ? "Memperbarui data produk…" : "Perbarui Data Produk Toko"}
                       >
-                        <RefreshCw size={16} className={syncingId === store.id ? "animate-spin" : ""} />
+                        <RefreshCw size={16} className={syncingId === store.id ? "animate-spin" : ""} /> Perbarui produk
                       </button>
                       <button 
                         type="button"
                         onClick={() => { setDeleteNotice(null); setDeleteTarget({ id: store.id, name: store.name }); }}
                         aria-label={`Hapus ${store.name}`}
                         disabled={deletingId !== null || syncingId !== null}
-                        className="text-foreground hover:bg-muted hover:text-foreground p-1.5 rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                        className="ms-auto inline-flex min-h-10 items-center gap-1.5 px-2 text-xs text-destructive hover:bg-muted rounded transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                         title="Hapus"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={16} /> Hapus
                       </button>
                     </div>
                   </td>

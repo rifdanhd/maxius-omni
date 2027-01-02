@@ -14,6 +14,7 @@ export const storeMappingSchema = z.object({
   listings: z.array(z.object({
     id: z.string().min(1).max(200),
     variantId: z.string().nullable(),
+    sellerSku: z.string().trim().max(200).nullable().optional(),
     updatedAt: z.iso.datetime(),
   }).strict()).min(1).max(250),
 }).strict();
@@ -22,7 +23,12 @@ export async function connectStoreListings(businessId: string, userId: string, i
   const ids = input.listings.map((row) => row.id);
   if (new Set(ids).size !== ids.length) throw new InventoryConflict("Listing dipilih lebih dari sekali.", 400);
   const groupSku = input.sellerSku?.trim().toUpperCase() || null;
-  if (!groupSku && ids.length !== 1) throw new InventoryConflict("Listing tanpa SKU penjual harus diperiksa satu per satu.", 400);
+  const expectedSku = (listing: typeof input.listings[number]) =>
+    listing.sellerSku === undefined ? groupSku : listing.sellerSku?.trim().toUpperCase() || null;
+  if (groupSku && input.listings.some(row => expectedSku(row) !== groupSku)) {
+    throw new InventoryConflict("SKU listing berbeda dari kelompok yang dipilih.", 400);
+  }
+  if (ids.length > 1 && input.listings.some(row => !expectedSku(row))) throw new InventoryConflict("Listing tanpa SKU penjual harus diperiksa satu per satu.", 400);
 
   return prisma.$transaction(async (tx) => {
     const rows = await tx.productMapping.findMany({
@@ -39,7 +45,7 @@ export async function connectStoreListings(businessId: string, userId: string, i
 
     for (const row of rows) {
       const expected = input.listings.find((listing) => listing.id === row.id)!;
-      if ((row.sellerSku?.trim().toUpperCase() || null) !== groupSku
+      if ((row.sellerSku?.trim().toUpperCase() || null) !== expectedSku(expected)
         || row.variantId !== expected.variantId || row.updatedAt.toISOString() !== expected.updatedAt) {
         throw new InventoryConflict("Data listing berubah sejak preview. Muat ulang dan periksa pilihan kembali.");
       }
@@ -72,7 +78,7 @@ export async function connectStoreListings(businessId: string, userId: string, i
     for (const row of moving) {
       const updated = await tx.productMapping.updateMany({
         where: { id: row.id, variantId: row.variantId, updatedAt: row.updatedAt, account: { businessId } },
-        data: { variantId: target.id, origin: "review" },
+        data: { variantId: target.id, origin: "review", updatedAt: new Date() },
       });
       if (updated.count !== 1) throw new InventoryConflict("Hubungan produk sudah berubah. Muat ulang sebelum menyimpan.");
     }
@@ -86,7 +92,7 @@ export async function connectStoreListings(businessId: string, userId: string, i
         message: "Hubungan produk antar toko diperbarui; stok dan pesanan lama tidak diubah.",
         payload: JSON.stringify({ auditId, userId, sellerSku: groupSku, targetStock: target.stock,
           changes: moving.filter((row) => row.accountId === accountId).map((row) => ({
-            id: row.id, accountId, channelSku: row.channelSku, from: row.variantId, to: target.id,
+            id: row.id, accountId, sellerSku: row.sellerSku, channelSku: row.channelSku, from: row.variantId, to: target.id,
           })),
         }),
       } });
