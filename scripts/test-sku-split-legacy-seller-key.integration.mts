@@ -27,8 +27,8 @@ const VAR_SKU = "MAXS-KK-AS";
 const LEGACY_KEY = "MAXS-KK-AS";
 const LISTING_SELLER_SKU = "MAX-KK-AS";
 
-const colors = ["Merah", "Putih", "Oren", "Biru Muda", "Hitam", "Kuning", "Hijau", "Pink"];
-const segments = ["Anak", "Dewasa"] as const;
+const colors = ["Biru", "Hijau", "Hitam", "Kuning", "Merah", "Oren", "Putih", "Turkis"];
+const segments = ["Dewasa", "Anak"] as const;
 const labels = colors.flatMap((color) => segments.map((segment) => `${color}, ${segment}`));
 const sourceChannelSkus = Array.from({ length: 16 }, (_, i) => `legacy-channel-${i}`);
 const remoteOnlySkus = [
