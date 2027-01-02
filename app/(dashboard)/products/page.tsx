@@ -6,6 +6,7 @@ import { CentralSkuDialog } from "@/components/inventory/central-sku-dialog";
 import { ErrorFeedback, FormError } from "@/components/ui/feedback";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { VariantThumbnail } from "@/components/ui/variant-thumbnail";
+import { VariantStoreLinks } from "@/components/products/variant-store-links";
 import { notify } from "@/components/ui/notify";
 import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -1152,24 +1153,7 @@ export default function MasterProductsPage() {
                                           <a href={`/inventory?q=${encodeURIComponent(v.sku)}`} className="text-xs font-semibold underline">Stok Varian</a>
                                         </td>
                                         <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Hubungan toko</span>
-                                          <a className="text-xs font-semibold underline" href={`/products/mapping?q=${encodeURIComponent(v.sku)}`}>
-                                            {v.mappings.length ? `${v.mappings.length} terhubung` : "Periksa SKU"}
-                                          </a>
-                                          {v.mappings.length > 0 && (
-                                            <details className="mt-1 max-w-sm whitespace-normal text-xs">
-                                              <summary className="cursor-pointer py-2 font-medium text-primary">
-                                                Lihat {new Set(v.mappings.map(m => m.account?.id).filter(Boolean)).size} toko
-                                                {(v.attributes?.length ?? 0) > 1 && " · Cek perbedaan atribut"}
-                                              </summary>
-                                              {v.mappings.map(m => (
-                                                <div key={m.id} className="mt-2 border-t pt-2 [overflow-wrap:anywhere]">
-                                                  <strong>{m.account?.label} · {m.account?.platform === "TIKTOK_SHOP" ? "TikTok Shop" : m.account?.platform}</strong>
-                                                  <p>{m.variantAttributes || "Atribut belum tersedia"}</p>
-                                                  <p className="break-all">SKU penjual {m.sellerSku || "belum tersedia"} · ID {m.channelSku}</p>
-                                                </div>
-                                              ))}
-                                            </details>
-                                          )}
+                                          <VariantStoreLinks sku={v.sku} mappings={v.mappings} />
                                         </td>
                                       </tr>
                                     );
