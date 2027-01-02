@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const scripts = [
+  'test-inventory-recovery.integration.mts',
   'test-stock-sync-contract.integration.mts',
   'test-master-sku-inventory.integration.mts',
   'test-stock-input.mts', 'test-session-security.mts', 'test-auth-security.mts',

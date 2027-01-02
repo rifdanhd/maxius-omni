@@ -29,7 +29,7 @@ type Counts = { all: number; empty: number; low: number; oversells: number };
 
 function rowStatus(row: StockRow): { label: string; variant: "default" | "secondary" | "destructive" | "outline" } {
   if (row.stock - row.safetyStock <= 0) return { label: "Habis", variant: "destructive" };
-  if (row.minStockResolved !== null && row.stock <= row.minStockResolved)
+  if (row.minStockResolved !== null && row.available <= row.minStockResolved)
     return { label: "Perhatian", variant: "secondary" };
   return { label: "Aman", variant: "default" };
 }
@@ -40,14 +40,20 @@ export default function StockReportPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [pages, setPages] = useState<string[]>([""]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const cursor = pages[pages.length - 1];
   useEffect(() => {
+    setLoading(true);
+    setError(null);
     let cancelled = false;
     (async () => {
       try {
-        const res = await authFetch("/api/inventory/stock?tab=all&limit=200");
+        const res = await authFetch("/api/inventory/stock?tab=all&limit=200&cursor=" + encodeURIComponent(cursor));
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { rows?: StockRow[]; counts?: Counts };
+        const data = (await res.json()) as { rows?: StockRow[]; counts?: Counts; nextCursor?: string | null };
         if (cancelled) return;
+        setNextCursor(data.nextCursor ?? null);
         setRows(data.rows ?? []);
         setCounts(data.counts ?? null);
       } catch (e) {
@@ -59,7 +65,7 @@ export default function StockReportPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [cursor]);
 
   const summary = [
     { title: "Total Varian", value: counts?.all ?? null },
@@ -172,6 +178,15 @@ export default function StockReportPage() {
                 </tbody>
               </table>
             </div>
+          )}
+          {(pages.length > 1 || nextCursor) && (
+            <nav aria-label="Halaman stok" className="mt-4 flex items-center justify-between gap-3 text-sm">
+              <button type="button" className="rounded-md border px-3 py-2 disabled:opacity-40" disabled={pages.length === 1}
+                onClick={() => setPages(old => old.slice(0, -1))}>Sebelumnya</button>
+              <span>Halaman {pages.length}</span>
+              <button type="button" className="rounded-md border px-3 py-2 disabled:opacity-40" disabled={!nextCursor}
+                onClick={() => nextCursor && setPages(old => [...old, nextCursor])}>Berikutnya</button>
+            </nav>
           )}
         </CardContent>
       </Card>

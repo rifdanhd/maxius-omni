@@ -30,7 +30,7 @@ export async function logStockPush(
         lastStockPushStatus: status === "success" ? "SUCCESS" : status === "deferred" ? "PENDING" : "FAILED",
         lastStockPushError: status === "success" || status === "deferred" ? null : errorMessage ?? message,
         ...(!["deferred", "skipped"].includes(status) ? { lastStockPushAt: new Date() } : {}),
-        ...(status === "success" ? { platformStock: newStock, lastSyncedAt: new Date() } : {}),
+        // Only a marketplace read can advance platformStock and lastSyncedAt.
       },
     });
     await prisma.syncLog.create({

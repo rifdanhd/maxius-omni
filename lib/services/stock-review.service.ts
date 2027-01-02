@@ -6,7 +6,7 @@ export async function getStockReviews(businessId: string, variantIds?: string[])
     where: { masterProduct: { businessId, isActive: true }, isArchived: false,
       ...(variantIds ? { id: { in: variantIds } } : {}) },
     select: { id: true, sku: true, stock: true, masterProduct: { select: { name: true } },
-      stockLedger: { where: { reason: { in: ["INIT", "INITIAL_STOCK"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1,
+      stockLedger: { where: { reason: { in: ["INIT", "INITIAL_STOCK", "STOCK_OPNAME"] } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1,
         select: { stockAfter: true, reason: true } } },
   });
   return variants.flatMap((variant) => {

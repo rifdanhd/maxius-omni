@@ -69,14 +69,15 @@ export async function changeMasterStock(businessId: string, userId: string, chan
         safetyStock: nextSafetyStock,
         version: { increment: 1 },
       } });
-      await tx.stockLedger.create({ data: { id: crypto.randomUUID(), variantId: variant.id, warehouseId: warehouse.id,
+      const ledger = await tx.stockLedger.create({ data: { id: crypto.randomUUID(), variantId: variant.id, warehouseId: warehouse.id,
         reason: input.kind === "IN" ? "STOCK_IN" : input.kind === "INITIAL" ? "INITIAL_STOCK" : input.kind === "OUT" ? "STOCK_OUT" : input.kind === "COUNT" ? "STOCK_OPNAME" : "MANUAL_ADJUSTMENT",
         referenceId, requestFingerprint, changeQty: nextStock - variant.stock, stockAfter: updated.stock, userId,
         note: `${input.reason.trim()}${input.note?.trim() ? ` — ${input.note.trim()}` : ""} · ${warehouse.name}` } });
       if (nextReserved !== balance.safetyStock) await tx.stockLedger.create({ data: { id: crypto.randomUUID(), variantId: variant.id,
         warehouseId: warehouse.id, reason: "SAFETY_STOCK_CHANGE", referenceId, requestFingerprint, changeQty: 0, stockAfter: updated.stock, userId,
         note: `${input.reason.trim()} · Cadangan ${balance.safetyStock} → ${nextReserved} · ${warehouse.name}` } });
-      await outbox(tx, businessId, variant.id, referenceId + ":" + variant.id);
+      // Same event key as the ledger trigger, including deployments without that trigger.
+      await outbox(tx, businessId, variant.id, ledger.id);
       results.push({ id: variant.id, stock: updated.stock, safetyStock: updated.safetyStock, version: updated.version, status: "PENDING" });
     }
     return results;

@@ -67,9 +67,18 @@ export async function splitSku(businessId: string, userId: string, input: z.infe
         await tx.orderItem.count({ where: { variantId, order: { status: { notIn: ["COMPLETED", "CANCELLED", "CANCELED", "DELIVERED"] } } } }) ||
         await tx.returnItem.count({ where: { variantId, restockedAt: null } }))
       return conflict("Periksa bundel, pesanan, retur atau opname yang masih terkait sebelum memisahkan.");
-    if (await tx.syncJob.count({ where: { variantId, status: { in: ["PENDING", "PROCESSING", "RUNNING", "RETRY"] } } }) ||
-        await tx.stockOutbox.count({ where: { variantId, status: "PENDING" } }))
+    // Supersede unsent targets only while the entire brand is held.
+    // Serializable isolation aborts a split racing a worker claim.
+    const settings = await tx.inventorySetting.findUnique({ where: { businessId } });
+    if (await tx.syncJob.count({ where: { variantId, status: { in: ["PROCESSING", "RUNNING", "RETRY"] } } }))
       return conflict("Sinkronisasi stok masih berjalan. Tunggu hingga selesai lalu coba lagi.");
+    const queued = await tx.syncJob.count({ where: { variantId, status: "PENDING" } });
+    const events = await tx.stockOutbox.count({ where: { businessId, variantId, status: "PENDING" } });
+    if (settings?.stockBaselineReady && (queued || events))
+      return conflict("Tunggu antrean selesai atau tahan sinkronisasi stok sebelum memisahkan SKU.");
+    if (queued) await tx.syncJob.deleteMany({ where: { variantId, status: "PENDING" } });
+    if (events) await tx.stockOutbox.updateMany({ where: { businessId, variantId, status: "PENDING" },
+      data: { status: "DONE", handledAt: new Date() } });
 
     const referenceId = randomUUID();
     const warehouseId = warehouse.id;
@@ -80,6 +89,8 @@ export async function splitSku(businessId: string, userId: string, input: z.infe
     if (wh) await tx.variantWarehouseStock.update({ where: { variantId_warehouseId: { variantId, warehouseId } },
       data: { stock: 0, safetyStock: 0 } });
     await tx.stockLedger.create({ data: { ...ledger, id: randomUUID(), variantId, changeQty: -row.stock, stockAfter: 0 } });
+    // A split reallocates a recorded balance, not a new physical count.
+    await tx.inventorySetting.updateMany({ where: { businessId }, data: { stockBaselineReady: false } });
     const destinations = [];
     for (const { sku, stock, safety } of amounts) {
       const ids = groups.get(sku)!;
@@ -104,7 +115,7 @@ export async function splitSku(businessId: string, userId: string, input: z.infe
       create: { businessId, sellerSku: seller, variantId: null }, update: { variantId: null } });
     await tx.syncLog.create({ data: { id: referenceId, accountId: row.productMapping[0].accountId,
       direction: "internal", kind: "central_sku_split", status: "SUCCESS", message: "Pemisahan SKU " + source.sku,
-      payload: JSON.stringify({ userId, variantId, warehouseId, productId, destinations }) } });
+      payload: JSON.stringify({ userId, variantId, warehouseId, productId, destinations, supersededJobs: queued, supersededEvents: events }) } });
     return { updated: destinations.length, referenceId };
   }, { isolationLevel: "Serializable", timeout: 30000 });
 }

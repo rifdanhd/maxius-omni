@@ -148,7 +148,8 @@ async function callApi(
       "User-Agent": "maxius-platform/1.0.0",
     },
     body: body ? JSON.stringify(body) : undefined,
-  });
+  // Stock retries must re-check the latest revision, permissions and quantity in the queue.
+  }, apiPath.endsWith("/inventory/update") ? 1 : 3);
 
   // Body bisa non-JSON (HTML error page dsb.) — parse aman supaya HTTP error
   // tetap membawa pesan terstruktur TikTok, bukan SyntaxError yang membingungkan.

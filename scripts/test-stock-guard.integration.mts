@@ -226,6 +226,7 @@ console.log("=== Restore tetap idempotent (duel dua restore bersamaan) ===");
 await ok("restore order sama x2 paralel → stok kembali tepat sekali", async () => {
   const { variant, orderA } = await makeVariantWithOrders("RESTORE-SKU", 50, 5);
   await deductStockForOrder(orderA.id); // 50 → 45
+  await prisma.order.update({ where: { id: orderA.id }, data: { status: "CANCELLED" } });
   await Promise.allSettled([
     restoreStockForCanceledOrder(orderA.id, "ORDER_CANCELLED"),
     restoreStockForCanceledOrder(orderA.id, "ORDER_CANCELLED"),

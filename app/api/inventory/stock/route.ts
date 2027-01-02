@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { withAuth } from "@/lib/utils/api";
 import { effectiveStock, lowStockSql, resolveMinStock } from "@/lib/services/central-stock.service";
-import { UNFULFILLED_ORDER_STATUSES } from "@/lib/services/master-stock.service";
+import { UNFULFILLED_ORDER_STATUSES, archivedVariantSql } from "@/lib/services/master-stock.service";
 
 export type StockTab = "all" | "empty" | "low";
 
@@ -203,12 +203,12 @@ export const GET = withAuth(async (req) => {
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
       JOIN "PlatformAccount" oa ON oa.id = o."accountId"
-      WHERE oi."variantId" IS NOT NULL
+      WHERE oi."variantId" IS NOT NULL AND NOT o."importOnly"
         AND o.status NOT IN (${Prisma.join(DEDUCTED_OR_TERMINAL)})
         AND oa."businessId" = ${businessId}
       GROUP BY oi."variantId"
     ) ord ON ord.vid = pv.id
-    WHERE mp."businessId" = ${businessId}
+    WHERE mp."businessId" = ${businessId} AND NOT ${archivedVariantSql}
     ${searchFilter}
     ${tabFilter}
     ${categoryFilter}
@@ -240,7 +240,7 @@ export const GET = withAuth(async (req) => {
       ) shortages) AS "oversells"
     FROM "ProductVariant" pv
     JOIN "MasterProduct" mp ON mp.id = pv."masterProductId"
-    WHERE mp."businessId" = ${businessId}
+    WHERE mp."businessId" = ${businessId} AND NOT ${archivedVariantSql}
   `;
 
   const c = counts[0] ?? { all: 0, empty: 0, low: 0, oversells: 0 };

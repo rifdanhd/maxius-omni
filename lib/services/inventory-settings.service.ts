@@ -205,11 +205,7 @@ export class BaselineGateError extends Error {
 
 /**
  * Baseline siap = tidak ada stok awal mencurigakan + SETIAP varian ter-mapping
- * punya catatan stok awal. Catatan dihitung dari reason INIT maupun
- * INITIAL_STOCK: impor Shopee/Salin Produk menulis INIT, sedangkan hitung
- * stok fisik manual menulis INITIAL_STOCK. Sebelumnya INIT tidak dihitung,
- * sehingga brand yang baseline-nya berasal dari impor tidak pernah bisa
- * mengaktifkan konfirmasi (selalu "belum lengkap").
+ * punya catatan hitung fisik. INIT dari impor hanya salinan kanal.
  */
 async function assertBaselineReady(businessId: string): Promise<void> {
   const reviews = await getStockReviews(businessId);
@@ -228,7 +224,11 @@ async function assertBaselineReady(businessId: string): Promise<void> {
     SELECT pv."sku" AS sku, mp."name" AS name,
       BOOL_OR(EXISTS (
         SELECT 1 FROM "StockLedger" sl
-        WHERE sl."variantId" = pv."id" AND sl."reason" IN ('INIT', 'INITIAL_STOCK')
+        WHERE sl."variantId" = pv."id" AND sl."reason" IN ('INITIAL_STOCK', 'STOCK_OPNAME')
+      ) OR EXISTS (
+        SELECT 1 FROM "StockOpnameItem" oi JOIN "StockOpname" o ON o.id = oi."opnameId"
+        WHERE oi."variantId" = pv.id AND oi."countedStock" IS NOT NULL
+          AND o.status = 'COMPLETED' AND o."finalizedAt" IS NOT NULL AND o."cancelledAt" IS NULL
       )) AS initialized
     FROM "ProductMapping" pm
     JOIN "ProductVariant" pv ON pv."id" = pm."variantId"
