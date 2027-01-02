@@ -1136,10 +1136,16 @@ export default function MasterProductsPage() {
                                                   Atribut: {attributes.slice(0, 3).join(" · ")}{attributes.length > 3 ? ` +${attributes.length - 3}` : ""}
                                                 </span>
                                               )}
+                                              {attributes.some((value) => value.includes(" & ")) && (
+                                                <span className="mt-1 block text-xs font-semibold text-red-600">Atribut mungkin tergabung dengan nama produk. Periksa di marketplace.</span>
+                                              )}
                                             </span>
                                           </div>
                                         </td>
-                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">SKU pusat</span>{v.sku}</td>
+                                        <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">SKU pusat</span>{v.sku}
+                                          {product.variants.filter((x) => x.sku === v.sku).length > 1 && (
+                                            <span className="mt-1 block text-xs font-semibold text-red-600">SKU ini dipakai {product.variants.filter((x) => x.sku === v.sku).length} varian. Stok bisa tercampur.</span>
+                                          )}</td>
                                         <td className="max-md:block max-md:max-w-full max-md:min-w-0 max-md:whitespace-normal max-md:break-words max-md:p-0 max-md:text-left px-4 py-2.5 text-muted-foreground"><span className="mb-1 block text-xs font-medium text-muted-foreground md:hidden">Harga</span>
                                           <a className="underline" href={`/products/prices?q=${encodeURIComponent(v.sku)}`}>{v.price == null ? "Isi harga" : "Rp" + v.price.toLocaleString("id-ID")}</a>
                                         </td>
