@@ -12,6 +12,7 @@ const selectionSchema = z.object({
     accountId: z.string().min(1).max(128),
     productId: z.string().regex(/^[1-9]\d*$/).refine((id) => Number.isSafeInteger(Number(id))),
   }).strict()).min(1).max(100).optional(),
+  dryRun: z.boolean().optional(),
 }).strict();
 
 export const POST = withAuth(async (req) => {
@@ -36,7 +37,7 @@ export const POST = withAuth(async (req) => {
   }
   try {
     if (selection.batch) {
-      const result = await syncShopeeListingsBatch(req.businessId, selection, selection.cursor);
+      const result = await syncShopeeListingsBatch(req.businessId, { ...selection, dryRun: selection.dryRun }, selection.cursor);
       return NextResponse.json(result, { status: result.ok ? 200 : 409 });
     }
     const results = await syncShopeeListings(req.businessId, undefined, selection);

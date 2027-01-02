@@ -461,6 +461,15 @@ export async function backfillMasterImages(imageByVariant: Map<string, string>):
 export type ShopeeSyncSelection = {
   accountIds?: string[];
   products?: Array<{ accountId: string; productId: string }>;
+  dryRun?: boolean;
+};
+
+export type ShopeeArchivePlanItem = {
+  mappingId: string;
+  channelSku: string;
+  variantId: string | null;
+  sku: string | null;
+  reason: string;
 };
 
 export type ShopeeSyncAccountResult = {
@@ -470,6 +479,7 @@ export type ShopeeSyncAccountResult = {
   models: number;
   matched: number;
   unmatched?: number;
+  willArchive?: ShopeeArchivePlanItem[];
   error?: string;
 };
 
@@ -489,14 +499,41 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
       continue;
     }
     try {
+      const dryRun = selection?.dryRun === true;
       const existing = await prisma.productMapping.findMany({
         where: { accountId: account.id },
-        select: { id: true, channelSku: true, variantId: true, platformStatus: true, platformStatusRaw: true },
+        select: {
+          id: true, channelSku: true, variantId: true, platformStatus: true, platformStatusRaw: true,
+          variant: { select: { sku: true } },
+        },
       });
       const byChannelSku = new Map(existing.map((m) => [m.channelSku, m]));
       const variantByChannelSku = new Map(
         existing.filter((m) => m.variantId != null).map((m) => [m.channelSku, m.variantId as string])
       );
+      const plannedStatus = new Map<string, string>();
+      const willArchive = new Map<string, ShopeeArchivePlanItem>();
+      const isActiveAfterPlan = (m: (typeof existing)[number]) => {
+        const planned = plannedStatus.get(m.id);
+        return planned
+          ? !isShopeeInactiveStatus(planned)
+          : !isShopeeInactiveStatus(m.platformStatus, m.platformStatusRaw);
+      };
+      const variantWouldArchive = (variantId: string | null) => {
+        if (!variantId) return false;
+        const siblings = existing.filter((m) => m.variantId === variantId);
+        return siblings.length > 0 && !siblings.some(isActiveAfterPlan);
+      };
+      const recordArchivePlan = (m: (typeof existing)[number], reason: string) => {
+        if (!variantWouldArchive(m.variantId)) return;
+        willArchive.set(m.id, {
+          mappingId: m.id,
+          channelSku: m.channelSku,
+          variantId: m.variantId,
+          sku: m.variant?.sku ?? null,
+          reason,
+        });
+      };
       const imageByVariant = new Map<string, string>();
       const productIds = selection?.products
         ? [...new Set(selection.products.filter((product) => product.accountId === account.id).map((product) => Number(product.productId)))]
@@ -574,25 +611,30 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
                 if (!c) continue;
                 const mapping = byChannelSku.get(c) ?? byChannelSku.get(`${itemId}:${c}`);
                 if (!mapping) continue;
-                const normalizedStatus = normalizeShopeeItemStatus(extraStatus) || rawItemStatus;
+                const normalizedStatus = normalizeShopeeItemStatus(extraStatus) || rawItemStatus || "";
                 const inactive = itemInactive || isShopeeInactiveStatus(normalizedStatus);
-                await prisma.productMapping.update({
-                  where: { id: mapping.id },
-                  data: {
-                    platformProductId: String(itemId),
-                    platformTitle: extraTitle,
-                    platformStatus: normalizedStatus,
-                    platformStatusRaw: JSON.stringify(info).slice(0, 8000),
-                    // Refresh snapshot stok Shopee (tampilan "Stok" di halaman
-                    // Produk) — parser stock_info_v2; null = tak diketahui →
-                    // biarkan, JANGAN menulis 0.
-                    ...(stock != null ? { platformStock: stock } : {}),
-                    ...(sellerSku ? { sellerSku } : {}),
-                    lastSyncedAt: new Date(),
-                  },
-                });
-                if (inactive && mapping.variantId) {
-                  await prisma.productVariant.updateMany({ where: { id: mapping.variantId }, data: { isArchived: true } });
+                plannedStatus.set(mapping.id, normalizedStatus);
+                if (inactive) recordArchivePlan(mapping, `Status Shopee ${normalizedStatus || "nonaktif"}`);
+                if (!dryRun) {
+                  await prisma.productMapping.update({
+                    where: { id: mapping.id },
+                    data: {
+                      platformProductId: String(itemId),
+                      platformTitle: extraTitle,
+                      platformStatus: normalizedStatus || null,
+                      platformStatusRaw: JSON.stringify(info).slice(0, 8000),
+                      // Refresh snapshot stok Shopee (tampilan "Stok" di halaman
+                      // Produk) — parser stock_info_v2; null = tak diketahui →
+                      // biarkan, JANGAN menulis 0.
+                      ...(stock != null ? { platformStock: stock } : {}),
+                      ...(sellerSku ? { sellerSku } : {}),
+                      lastSyncedAt: new Date(),
+                    },
+                  });
+                  const vid = mapping.variantId;
+                  if (inactive && vid && variantWouldArchive(vid)) {
+                    await prisma.productVariant.updateMany({ where: { id: vid }, data: { isArchived: true } });
+                  }
                 }
                 seenChannelSkus.add(mapping.channelSku);
                 matched++;
@@ -627,25 +669,31 @@ export async function syncShopeeListings(businessId: string, accountId?: string,
         const missing = existing.filter((m) => !seenChannelSkus.has(m.channelSku));
         const affectedVariants = new Set<string>();
         for (const m of missing) {
-          await prisma.productMapping.update({
-            where: { id: m.id },
-            data: { platformStatus: "UNMATCHED", lastSyncedAt: new Date() },
-          });
+          plannedStatus.set(m.id, "UNMATCHED");
           if (m.variantId) affectedVariants.add(m.variantId);
           unmatched++;
         }
-        for (const variantId of affectedVariants) {
-          const siblings = await prisma.productMapping.findMany({
-            where: { variantId },
-            select: { platformStatus: true, platformStatusRaw: true },
-          });
-          const stillActive = siblings.some((s) => !isShopeeInactiveStatus(s.platformStatus, s.platformStatusRaw));
-          if (!stillActive) await prisma.productVariant.updateMany({ where: { id: variantId }, data: { isArchived: true } });
+        for (const m of missing) recordArchivePlan(m, "Tidak ditemukan di Shopee (scan lengkap)");
+        if (!dryRun) {
+          for (const m of missing) {
+            await prisma.productMapping.update({
+              where: { id: m.id },
+              data: { platformStatus: "UNMATCHED", lastSyncedAt: new Date() },
+            });
+          }
+          for (const variantId of affectedVariants) {
+            if (variantWouldArchive(variantId)) {
+              await prisma.productVariant.updateMany({ where: { id: variantId }, data: { isArchived: true } });
+            }
+          }
         }
       }
 
-      await backfillMasterImages(imageByVariant);
-      results.push({ accountId: account.id, label: account.label, items: itemCount, models: modelCount, matched, unmatched });
+      if (!dryRun) await backfillMasterImages(imageByVariant);
+      results.push({
+        accountId: account.id, label: account.label, items: itemCount, models: modelCount, matched, unmatched,
+        ...(dryRun ? { willArchive: [...willArchive.values()] } : {}),
+      });
     } catch (e) {
       results.push({
         accountId: account.id,

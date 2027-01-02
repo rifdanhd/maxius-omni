@@ -246,22 +246,32 @@ async function importOneItem(params: {
   if (descriptors.length === 0) return;
 
   const knownRefs: KnownChannel[] = [];
+  const inactiveVariantIds = new Set<string>();
   for (const d of descriptors) {
     const legacy = d.sellerSku ? byChannelSku.get(d.sellerSku) : undefined;
     const hit = byChannelSku.get(d.channelSku) ?? (legacy && (legacy.platformProductId === String(itemId) || (!legacy.platformProductId && legacy.variantId === null)) ? legacy : undefined);
     if (!hit) continue;
     byChannelSku.set(d.channelSku, hit);
-    // Listing nonaktif (UNLIST/BANNED/DELETED/REVIEWING) → varian diarsipkan.
+    // Listing nonaktif (UNLIST/BANNED/DELETED/REVIEWING) → kandidat arsip;
+    // varian hanya diarsipkan bila tidak ada mapping aktif lain (semua toko).
     const isInactive = isShopeeInactiveStatus(d.platformStatus) || isShopeeInactive;
-    if (hit.variantId && isInactive) {
-      await prisma.productVariant.update({ where: { id: hit.variantId }, data: { isArchived: true } });
-    }
+    if (hit.variantId && isInactive) inactiveVariantIds.add(hit.variantId);
     if (hit.id) await prisma.productMapping.updateMany({ where: { id: hit.id, accountId: account.id },
       data: { sellerSku: d.sellerSku, platformSkuId: d.platformSkuId, platformStatus: d.platformStatus } });
     if (hit.id && d.sellerSku) await prisma.$transaction((tx) => registerSellerSku(tx, { businessId, mappingId: hit.id, sellerSku: d.sellerSku! }));
     if (hit.imported || hit.variantId) stats.existing += 1;
     else stats.orphan += 1;
     knownRefs.push({ ...hit, channelSku: d.channelSku });
+  }
+  for (const variantId of inactiveVariantIds) {
+    const siblings = await prisma.productMapping.findMany({
+      where: { variantId },
+      select: { platformStatus: true, platformStatusRaw: true },
+    });
+    const hasActiveElsewhere = siblings.some((s) => !isShopeeInactiveStatus(s.platformStatus, s.platformStatusRaw));
+    if (!hasActiveElsewhere) {
+      await prisma.productVariant.updateMany({ where: { id: variantId }, data: { isArchived: true } });
+    }
   }
 
   // Backfill gambar ke master yang sudah ada (hanya jika imageUrl masih kosong).

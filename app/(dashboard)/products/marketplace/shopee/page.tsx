@@ -51,6 +51,8 @@ type SyncAccountResult = {
   items: number;
   models: number;
   matched: number;
+  unmatched?: number;
+  willArchive?: Array<{ mappingId: string; channelSku: string; variantId: string | null; sku: string | null; reason: string }>;
   error?: string;
 };
 
@@ -118,6 +120,7 @@ export default function ShopeeMarketplacePage() {
   const [detailReturnFocus, setDetailReturnFocus] = useState<HTMLButtonElement | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [pendingSync, setPendingSync] = useState<{ products?: Array<{ accountId: string; productId: string }>; accountIds?: string[]; count: number } | null>(null);
+  const [dryRunSync, setDryRunSync] = useState(false);
   const display = useShopeeDisplay();
   const [syncingAll, setSyncingAll] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -209,7 +212,7 @@ export default function ShopeeMarketplacePage() {
     else void syncAll(scope);
   }
 
-  async function syncAll(scope: NonNullable<typeof pendingSync>) {
+  async function syncAll(scope: NonNullable<typeof pendingSync>, simulate = false) {
     if (operationRef.current) return;
     operationRef.current = true;
     setSyncingAll(true);
@@ -223,7 +226,7 @@ export default function ShopeeMarketplacePage() {
     try {
       const res = await authFetch("/api/marketplace/shopee/products/sync", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...(scope.products ? { products: scope.products } : {}), ...(scope.accountIds ? { accountIds: scope.accountIds } : {}) }),
+        body: JSON.stringify({ ...(scope.products ? { products: scope.products } : {}), ...(scope.accountIds ? { accountIds: scope.accountIds } : {}), ...(simulate ? { dryRun: true } : {}) }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) throw new Error(data?.error ?? "Sinkronisasi gagal.");
@@ -232,12 +235,17 @@ export default function ShopeeMarketplacePage() {
         reportFailure("Bisnis aktif belum memiliki toko Shopee. Hubungkan toko melalui Pengaturan Toko.");
         return;
       }
-      setRefreshKey((k) => k + 1);
       const failed = results.filter((a) => a.error);
       if (failed.length > 0) {
         reportFailure(failed.map((a) => `${a.label}: ${a.error}`).join(" · "));
         return;
       }
+      if (simulate) {
+        const plans = results.flatMap((a) => (a.willArchive ?? []).map((p) => `${storeName(a.label)} · ${p.channelSku}${p.sku ? ` → SKU ${p.sku}` : ""}: ${p.reason}`));
+        notify("success", plans.length ? `Simulasi: ${plans.length} listing/varian AKAN diarsipkan. Tidak ada data diubah.` : "Simulasi: tidak ada listing/varian yang akan diarsipkan. Tidak ada data diubah.", { details: plans.slice(0, 50).join(" · ") || undefined });
+        return;
+      }
+      setRefreshKey((k) => k + 1);
       const okMsg = results
         .map((a) => `${storeName(a.label)}: ${fmtNumber(a.items)} produk, ${fmtNumber(a.models)} varian, ${fmtNumber(a.matched)} diperbarui`)
         .join(" · ");
@@ -408,7 +416,7 @@ export default function ShopeeMarketplacePage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={Boolean(pendingSync)} onOpenChange={(open) => { if (!open) setPendingSync(null); }}>
+      <AlertDialog open={Boolean(pendingSync)} onOpenChange={(open) => { if (!open) { setPendingSync(null); setDryRunSync(false); } }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Perbarui data {pendingSync?.products ? "produk terpilih" : "toko"}?</AlertDialogTitle>
@@ -416,7 +424,11 @@ export default function ShopeeMarketplacePage() {
               {pendingSync?.products ? `${fmtNumber(pendingSync.count)} produk terpilih` : `${pendingSync?.accountIds?.length ?? accounts.length} toko, sekitar ${fmtNumber(pendingSync?.count ?? 0)} produk tercatat`} akan diperiksa ke Shopee. Proses dapat memerlukan beberapa menit dan mengambil stok, judul, serta status terbaru. Stok katalog pusat tidak diubah.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => { if (pendingSync) void syncAll(pendingSync); }}>Perbarui sekarang</AlertDialogAction></AlertDialogFooter>
+          <label className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm text-foreground cursor-pointer">
+            <input type="checkbox" className="mt-0.5 w-4 h-4" checked={dryRunSync} onChange={(e) => setDryRunSync(e.target.checked)} />
+            <span><b>Mode simulasi (dry-run)</b> — hanya tampilkan daftar listing dan varian yang AKAN diarsipkan; tidak mengubah data apa pun.</span>
+          </label>
+          <AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => { if (pendingSync) void syncAll(pendingSync, dryRunSync); }}>{dryRunSync ? "Jalankan simulasi" : "Perbarui sekarang"}</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
       <ShopeeProductDetail row={detail} onClose={() => setDetail(null)} threshold={display.threshold} returnFocus={detailReturnFocus} />

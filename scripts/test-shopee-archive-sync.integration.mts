@@ -202,6 +202,65 @@ try {
     assert.equal(await prisma.masterProduct.count({ where: { businessId: business.id, name: "Master Baru Konfirmasi" } }), 1);
   });
 
+  await check("S7: varian dipakai 2 toko — nonaktif di Shopee, masih aktif di TikTok → TIDAK diarsipkan", async () => {
+    const tiktok = await prisma.platformAccount.create({
+      data: { platform: "TIKTOK_SHOP", label: "TikTok Pasangan", businessId: business.id, accessToken: "tt-token", externalShopId: "tt-777" },
+    });
+    const vMulti = await makeVariant("V-MULTI");
+    const shopeeMap = await makeMapping(vMulti.id, "3010:0", "SK-MULTI");
+    const ttMap = await prisma.productMapping.create({
+      data: { accountId: tiktok.id, channelSku: "TT-3010", sellerSku: "SK-MULTI", variantId: vMulti.id, platformStatus: "ACTIVATE", updatedAt: new Date() },
+    });
+    fixture.info[3010] = { item_id: 3010, item_name: "Multi Toko", item_status: "UNLIST", item_sku: "SK-MULTI" };
+    fixture.models[3010] = [];
+    fixture.itemsByStatus = {
+      NORMAL: [{ item_id: 3001, item_status: "NORMAL" }],
+      UNLIST: [{ item_id: 3003, item_status: "UNLIST" }, { item_id: 3005, item_status: "UNLIST" }, { item_id: 3010, item_status: "UNLIST" }],
+      SELLER_DELETE: [{ item_id: 3004, item_status: "SELLER_DELETE" }],
+    };
+    const [res] = await importShopeeListings({ businessId: business.id, accountIds: [account.id] });
+    assert.equal(res.error, undefined);
+    assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: shopeeMap.id } })).platformStatus, "UNLIST");
+    assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: ttMap.id } })).platformStatus, "ACTIVATE");
+    assert.equal((await prisma.productVariant.findUniqueOrThrow({ where: { id: vMulti.id } })).isArchived, false, "varian masih aktif di TikTok");
+  });
+
+  await check("S8: dry-run menampilkan daftar yang AKAN diarsipkan tanpa mengubah data", async () => {
+    await resetMissing();
+    await prisma.productMapping.update({ where: { id: mUnlist.id }, data: { platformStatus: "NORMAL" } });
+    await prisma.productVariant.update({ where: { id: vUnlist.id }, data: { isArchived: false } });
+    const snapshot = async () => ({
+      missingStatus: (await prisma.productMapping.findUniqueOrThrow({ where: { id: mMissing.id } })).platformStatus,
+      missingArchived: (await prisma.productVariant.findUniqueOrThrow({ where: { id: vMissing.id } })).isArchived,
+      unlistStatus: (await prisma.productMapping.findUniqueOrThrow({ where: { id: mUnlist.id } })).platformStatus,
+      unlistArchived: (await prisma.productVariant.findUniqueOrThrow({ where: { id: vUnlist.id } })).isArchived,
+    });
+    const before = await snapshot();
+    const [plan] = await syncShopeeListings(business.id, account.id, { dryRun: true });
+    assert.equal(plan.error, undefined);
+    const plannedSkus = new Set((plan.willArchive ?? []).map((p) => p.channelSku));
+    assert.ok(plannedSkus.has("3002:0"), "listing hilang masuk rencana arsip");
+    assert.ok(plannedSkus.has("3003:0"), "listing UNLIST masuk rencana arsip");
+    assert.ok(plannedSkus.has("3004:0"), "listing SELLER_DELETE masuk rencana arsip");
+    assert.ok((plan.willArchive ?? []).every((p) => p.sku), "rencana menyertakan SKU varian");
+    assert.deepEqual(await snapshot(), before, "dry-run tidak mengubah status maupun arsip");
+  });
+
+  await check("S9: route sinkron menerima dryRun dan mengembalikan willArchive", async () => {
+    const user = await prisma.user.findFirstOrThrow({ where: { username: "shopee-import-confirm" } });
+    const token = createSessionToken(user, business.id);
+    const headers = { cookie: `maxius_session=${token}`, Origin: "http://localhost:3100", "Content-Type": "application/json" };
+    const { POST: syncRoute } = await import("@/app/api/marketplace/shopee/products/sync/route");
+    const res = await syncRoute(new NextRequest("http://localhost:3100/api/marketplace/shopee/products/sync", {
+      method: "POST", headers, body: JSON.stringify({ accountIds: [account.id], dryRun: true }),
+    }), { params: Promise.resolve({}) });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.ok(Array.isArray(body.accounts?.[0]?.willArchive));
+    assert.ok(body.accounts[0].willArchive.some((p: { channelSku: string }) => p.channelSku === "3002:0"));
+    assert.equal((await prisma.productMapping.findUniqueOrThrow({ where: { id: mMissing.id } })).platformStatus, "NORMAL");
+  });
+
   console.log(`${passed} Shopee archive/sync checks passed`);
 } finally {
   globalThis.fetch = originalFetch;

@@ -27,15 +27,17 @@ export function normalizeShopeeItemStatus(status?: string | null): string {
 }
 
 export function isShopeeInactiveStatus(status?: string | null, raw?: string | null): boolean {
-  let parent: unknown;
+  let parent: string | undefined;
   try {
-    parent = raw ? JSON.parse(raw).item_status : undefined;
+    const parsed = raw ? JSON.parse(raw).item_status : undefined;
+    if (typeof parsed === "string") parent = parsed;
   } catch {}
-  const value = normalizeShopeeItemStatus(
-    (typeof parent === "string" && parent.trim() ? parent : status) ?? ""
+  // Status tersimpan yang nonaktif ATAU parent di raw nonaktif → nonaktif.
+  // (Status tersimpan lebih baru daripada raw yang bisa saja masih lama.)
+  return (
+    INACTIVE_STATUSES.has(normalizeShopeeItemStatus(status)) ||
+    INACTIVE_STATUSES.has(normalizeShopeeItemStatus(parent))
   );
-  if (!value) return false;
-  return INACTIVE_STATUSES.has(value);
 }
 
 export function shopeeProductStatus(status: string | null, raw?: string | null): string | null {
